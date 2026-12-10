@@ -1,0 +1,24 @@
+# Local environment and secrets
+**/.env
+!**/.env.example
+
+# Flutter generated files and local SDK configuration
+**/.dart_tool/
+**/build/
+**/.flutter-plugins-dependencies
+**/android/local.properties
+**/*.iml
+**/.idea/
+
+# CI4 dependencies, logs, caches, and local state
+**/vendor/
+**/writable/cache/**
+**/writable/logs/**
+**/writable/session/**
+**/writable/debugbar/**
+**/writable/uploads/**
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
