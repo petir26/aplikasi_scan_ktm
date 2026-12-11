@@ -1,6 +1,6 @@
 Presensi Kuliah Offline via Barcode KTM
 
-Aplikasi mobile berbasis Flutter untuk membantu dosen membuat sesi presensi perkuliahan dan mencatat kehadiran mahasiswa melalui pemindaian barcode NIM pada Kartu Tanda Mahasiswa (KTM). Seluruh pencatatan dirancang offline-first menggunakan penyimpanan lokal SQLite dan dapat disinkronkan secara bertahap ke REST API CodeIgniter 4 saat perangkat terhubung ke internet.
+Aplikasi mobile berbasis Flutter untuk membantu dosen membuat sesi presensi perkuliahan dan mencatat kehadiran mahasiswa melalui pemindaian barcode NIM pada Kartu Tanda Mahasiswa (KTM). Sesi dan catatan disimpan di SQLite lokal dan dapat disinkronkan ke REST API CodeIgniter 4. Sebelum catatan hadir dibuat, NIM harus diverifikasi ke database server, sehingga pemindaian membutuhkan koneksi API.
 
 Fitur yang Sudah Tersedia
 
@@ -14,6 +14,7 @@ Akhiri & Tinjau Riwayat Sesi: Sesi yang telah diakhiri dikunci dari pemindaian b
 
 Pemindaian Barcode Real-time: Membaca barcode NIM pada KTM menggunakan kamera perangkat (tanpa OCR) disertai kontrol flash.
 Validasi NIM Ketat & Pencegahan Duplikat: Menerima input berupa digit angka sepanjang 8–15 karakter dan menolak pencatatan ganda untuk NIM yang sama dalam satu sesi.
+Verifikasi Database Sebelum Presensi: NIM barcode maupun input manual dicek ke tabel `mahasiswa` melalui API sebelum dicatat. NIM tidak terdaftar atau server tidak dapat dijangkau tidak akan masuk ke daftar hadir.
 Input Manual Cadangan: Menyediakan layar input manual dengan aturan validasi yang sama apabila barcode pada KTM rusak atau sulit terbaca kamera.
 Penghitung Kehadiran Langsung: Menampilkan jumlah mahasiswa hadir secara real-time setiap kali catatan berhasil disimpan atau diperbarui.
 3. Pengelolaan Daftar Hadir
@@ -22,8 +23,8 @@ Edit & Hapus Catatan Kehadiran: Dosen dapat memperbarui NIM maupun waktu scan pa
 Informasi Status Lengkap: Menampilkan NIM, nama mahasiswa (jika tersedia di cache lokal), waktu scan sesuai zona waktu perangkat, indikator sumber (scan atau manual), serta status sinkronisasi (pending, synced, atau rejected beserta alasan penolakan server).
 4. Penyimpanan Lokal & Sinkronisasi
 
-Database Lokal SQLite: Menyimpan seluruh sesi, catatan kehadiran, dan cache data master mahasiswa secara transaksional sehingga data tetap aman meski aplikasi ditutup atau perangkat dimulai ulang.
-Cache Master Mahasiswa: Mengunduh pembaruan data mahasiswa saat online untuk menampilkan nama secara otomatis ketika barcode dipindai dalam kondisi offline.
+Database Lokal SQLite: Menyimpan sesi, catatan kehadiran, dan cache mahasiswa secara transaksional. Migrasi memeriksa kolom/tabel sebelum perubahan agar database lokal yang sudah ada dapat diperbarui tanpa error kolom duplikat.
+Cache Master Mahasiswa: Mengunduh data mahasiswa saat online untuk mengisi nama pada catatan lokal; cache tidak menggantikan verifikasi server saat presensi dicatat.
 Sinkronisasi Idempoten ke Server: Mengirimkan data tertunda ke endpoint REST API menggunakan local_id berbasis UUID sehingga pengiriman ulang tidak menimbulkan duplikasi data di server.
 Fitur yang Belum Tersedia (Rencana Pengembangan)
 
@@ -59,23 +60,34 @@ Prasyarat
 
 Flutter SDK (sesuai konfigurasi pada pubspec.yaml)
 Perangkat fisik Android/iOS (disarankan untuk menguji pemindaian barcode kamera)
-Backend REST API CodeIgniter 4 + MySQL (opsional saat pengujian alur offline)
+Backend REST API CodeIgniter 4 + MySQL (wajib untuk verifikasi NIM; sesi lokal tetap dapat dikelola tanpa server)
 Langkah Instalasi
 
-Unduh dependensi Flutter
+Unduh dependensi Flutter:
 
+```bash
+cd mobile_ocr
 flutter pub get
-Sesuaikan alamat API dan API Key Buka file lib/core/constants/api_constants.dart dan atur baseUrl serta header autentikasi X-API-KEY sesuai konfigurasi server lokal atau staging Anda:
+```
 
-static const String baseUrl = 'http://<HOST_IP>:8080/api';
-static const String apiKey = '<YOUR_SECRET_API_KEY>';
-Jalankan aplikasi
+Jalankan backend di terminal pertama. Pastikan MySQL aktif dan `.env` sudah berisi konfigurasi database serta API key:
 
-flutter run
+```bash
+cd api_ocr_scan_ci4
+php spark serve --host 0.0.0.0 --port 8080
+```
+
+Jalankan aplikasi di terminal kedua. Untuk Android Emulator gunakan `10.0.2.2`; untuk HP fisik gunakan IPv4 laptop dan pastikan HP/laptop ada di jaringan yang sama:
+
+```bash
+cd mobile_ocr
+flutter run --dart-define=API_BASE_URL=http://192.168.1.10:8080/api --dart-define=API_KEY=dev-ktm-scanner-key
+```
 Kontrak Endpoint Backend
 
 Aplikasi terhubung ke backend CodeIgniter 4 menggunakan header X-API-KEY pada rute berikut:
 
 GET /api/mahasiswa?updated_since=<ISO-8601-UTC> — Mengunduh data master mahasiswa terbaru ke cache lokal SQLite.
+GET /api/mahasiswa/{nim} — Memverifikasi bahwa NIM terdaftar di database sebelum aplikasi mencatat presensi. Endpoint ini juga mengembalikan data mahasiswa untuk pengembangan tampilan detail berikutnya.
 POST /api/presensi/sinkronisasi — Mengirimkan batch sesi dan catatan kehadiran lokal secara idempoten beserta status validasi per catatan (synced / rejected).
-GET /api/presensi?sesi_id=<local_id> — Mengambil riwayat sesi dan daftar kehadiran yang telah tersinkron di server.
+GET /api/log-scan — Mengambil riwayat scan yang tersimpan di server.

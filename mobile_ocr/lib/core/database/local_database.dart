@@ -47,17 +47,26 @@ class LocalDatabase {
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
-          await db.execute(
-            "ALTER TABLE attendance_records ADD COLUMN source TEXT NOT NULL DEFAULT 'barcode'",
+          await _ensureColumn(
+            db,
+            'attendance_records',
+            'source',
+            "TEXT NOT NULL DEFAULT 'barcode'",
           );
           await _createSyncMutationsTable(db);
         }
         if (oldVersion < 3) {
-          await db.execute(
-            'ALTER TABLE presensi_sessions ADD COLUMN sync_attempted INTEGER NOT NULL DEFAULT 0',
+          await _ensureColumn(
+            db,
+            'presensi_sessions',
+            'sync_attempted',
+            'INTEGER NOT NULL DEFAULT 0',
           );
-          await db.execute(
-            'ALTER TABLE attendance_records ADD COLUMN sync_attempted INTEGER NOT NULL DEFAULT 0',
+          await _ensureColumn(
+            db,
+            'attendance_records',
+            'sync_attempted',
+            'INTEGER NOT NULL DEFAULT 0',
           );
         }
       },
@@ -65,8 +74,19 @@ class LocalDatabase {
     return _database!;
   }
 
+  Future<void> _ensureColumn(
+    DatabaseExecutor db,
+    String table,
+    String column,
+    String definition,
+  ) async {
+    final columns = await db.rawQuery('PRAGMA table_info($table)');
+    if (columns.any((row) => row['name'] == column)) return;
+    await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+  }
+
   Future<void> _createSyncMutationsTable(DatabaseExecutor db) => db.execute('''
-    CREATE TABLE sync_mutations (
+    CREATE TABLE IF NOT EXISTS sync_mutations (
       operation_id TEXT PRIMARY KEY,
       entity_type TEXT NOT NULL,
       entity_local_id TEXT NOT NULL,

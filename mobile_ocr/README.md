@@ -1,6 +1,6 @@
 # KTM Scan (Flutter)
 
-Prototipe presensi kuliah offline. Dosen membuat sesi, memindai barcode KTM yang berisi NIM, dan hasil hadir disimpan di SQLite pada perangkat. Data master mahasiswa dan presensi dapat disinkronkan ke API CI4 saat jaringan tersedia.
+Prototipe presensi kuliah dengan sesi dan catatan lokal SQLite. Dosen memindai barcode KTM yang berisi NIM. Sebelum kehadiran dicatat, NIM diverifikasi ke database melalui API CI4; karena itu pemindaian memerlukan koneksi server.
 
 ## Menjalankan
 
@@ -9,11 +9,15 @@ flutter pub get
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080/api --dart-define=API_KEY=dev-ktm-scanner-key
 ```
 
-`10.0.2.2` adalah alamat host dari Android Emulator. Untuk perangkat fisik, ganti dengan alamat IP komputer pada jaringan lokal, misalnya `http://192.168.1.10:8080/api`. Pastikan perangkat dan komputer tersambung ke jaringan yang sama.
+`10.0.2.2` adalah alamat host dari Android Emulator. Untuk perangkat fisik, ganti dengan alamat IPv4 komputer pada jaringan lokal, misalnya `http://192.168.1.10:8080/api`. Pastikan perangkat dan komputer tersambung ke jaringan yang sama. Jalankan API dengan `php spark serve --host 0.0.0.0 --port 8080`, dan gunakan API key yang sama dengan `.env` CI4.
 
 Prototipe mengizinkan HTTP lokal untuk development. Gunakan HTTPS sebelum aplikasi dipakai pada jaringan publik.
 
-Alur: buat sesi → arahkan kamera ke barcode KTM → NIM dan waktu scan langsung tersimpan offline → lihat daftar hadir → sinkronkan saat online. Tombol input NIM manual tersedia sebagai cadangan.
+Alur: buat sesi → arahkan kamera ke barcode KTM → aplikasi meminta `GET /api/mahasiswa/{nim}` → jika NIM terdaftar, NIM dan waktu scan tersimpan di perangkat → lihat daftar hadir → sinkronkan catatan saat online. NIM yang tidak terdaftar atau kegagalan menghubungi server tidak akan dicatat sebagai hadir. Tombol input NIM manual tersedia sebagai cadangan dan mengikuti verifikasi yang sama.
+
+## Verifikasi mahasiswa
+
+API mengembalikan data mahasiswa untuk NIM terdaftar dan HTTP 404 untuk NIM yang tidak ditemukan. Aplikasi hanya memakai hasil ini sebagai pemeriksaan keanggotaan pada tahap ini; tampilan profil mahasiswa belum dibuat. Jika API atau jaringan tidak tersedia, aplikasi menolak catatan baru dan menampilkan pesan verifikasi gagal.
 
 ## Edit dan hapus saat offline
 

@@ -8,11 +8,14 @@ import '../core/utils/nim_parser.dart';
 import '../models/attendance_record_model.dart';
 import '../models/presensi_session_model.dart';
 import '../models/mahasiswa_model.dart';
+import '../services/api_service.dart';
 
 class AttendanceRepository {
-  AttendanceRepository({LocalDatabase? localDatabase})
-    : _local = localDatabase ?? LocalDatabase.instance;
+  AttendanceRepository({LocalDatabase? localDatabase, ApiService? apiService})
+    : _local = localDatabase ?? LocalDatabase.instance,
+      _api = apiService ?? ApiService();
   final LocalDatabase _local;
+  final ApiService _api;
 
   Future<void> cacheMahasiswa(List<Mahasiswa> students) async {
     final db = await _local.database;
@@ -124,6 +127,9 @@ class AttendanceRepository {
     if (!NimParser.isValid(nim)) {
       throw const FormatException('NIM harus berupa 8–15 digit angka.');
     }
+    // Only create an attendance record after the server confirms this NIM
+    // exists in the mahasiswa table. Local cache alone is not authoritative.
+    await _api.verifyMahasiswa(nim);
     final db = await _local.database;
     return db.transaction((txn) async {
       final session = await txn.query(
