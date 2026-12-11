@@ -7,6 +7,9 @@ import '../repositories/attendance_repository.dart';
 import 'attendance_list_screen.dart';
 import 'manual_nim_screen.dart';
 
+const _scannerBackground = Color(0xFF17201E);
+const _scannerAccent = Color(0xFF79B6AA);
+
 class ScannerScreen extends StatefulWidget {
   const ScannerScreen({super.key, required this.session});
   final PresensiSession session;
@@ -31,14 +34,23 @@ class _ScannerScreenState extends State<ScannerScreen> {
   }
 
   Future<void> _loadCount() async {
-    final records = await _attendance.getRecords(widget.session.localId);
-    if (mounted) setState(() => _count = records.length);
+    try {
+      final records = await _attendance.getRecords(widget.session.localId);
+      if (mounted) setState(() => _count = records.length);
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          _message = 'Jumlah hadir belum dapat dimuat: $error';
+          _messageColor = Colors.orangeAccent;
+        });
+      }
+    }
   }
 
   Future<void> _onDetect(BarcodeCapture capture) async {
     if (_busy || !widget.session.isActive) return;
     for (final barcode in capture.barcodes) {
-      final nim = barcode.rawValue?.replaceAll(RegExp(r'\s+'), '');
+      final nim = barcode.rawValue;
       if (nim == null || nim.isEmpty) continue;
       if (!NimParser.isValid(nim)) {
         setState(() {
@@ -56,6 +68,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
     String nim, {
     bool busyAlready = false,
     bool scannerStopped = false,
+    String source = 'barcode',
   }) async {
     if (!busyAlready) {
       if (_busy) return;
@@ -63,7 +76,11 @@ class _ScannerScreenState extends State<ScannerScreen> {
     }
     var shouldResumeScanner = scannerStopped;
     try {
-      final result = await _attendance.recordNim(widget.session.localId, nim);
+      final result = await _attendance.recordNim(
+        widget.session.localId,
+        nim,
+        source: source,
+      );
       if (!mounted) return;
       if (result.isDuplicate) {
         setState(() {
@@ -76,7 +93,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
         setState(() {
           _count++;
           _message = 'Tersimpan offline · NIM $nim';
-          _messageColor = const Color(0xFF6EF0CB);
+          _messageColor = _scannerAccent;
         });
         if (!scannerStopped) await _scanner.stop();
         shouldResumeScanner = true;
@@ -87,7 +104,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
           builder: (dialogContext) => AlertDialog(
             icon: const Icon(
               Icons.check_circle,
-              color: Color(0xFF087E8B),
+              color: _scannerAccent,
               size: 48,
             ),
             title: const Text('NIM berhasil dicatat'),
@@ -136,7 +153,12 @@ class _ScannerScreenState extends State<ScannerScreen> {
         MaterialPageRoute(builder: (_) => const ManualNimScreen()),
       );
       if (nim != null && mounted) {
-        await _recordNim(nim, busyAlready: true, scannerStopped: true);
+        await _recordNim(
+          nim,
+          busyAlready: true,
+          scannerStopped: true,
+          source: 'manual',
+        );
       }
     } catch (error) {
       if (mounted) {
@@ -172,7 +194,36 @@ class _ScannerScreenState extends State<ScannerScreen> {
   }
 
   Future<void> _endSession() async {
-    await _attendance.endSession(widget.session.localId);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Akhiri presensi?'),
+        content: Text(
+          'Sesi “${widget.session.namaKelas}” akan ditutup. Pemindaian baru tidak dapat ditambahkan setelah ini.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Lanjut scan'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Akhiri sesi'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await _attendance.endSession(widget.session.localId);
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Sesi belum dapat diakhiri: $error')),
+        );
+      }
+      return;
+    }
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -185,9 +236,9 @@ class _ScannerScreenState extends State<ScannerScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     resizeToAvoidBottomInset: false,
-    backgroundColor: const Color(0xFF10191C),
+    backgroundColor: _scannerBackground,
     appBar: AppBar(
-      backgroundColor: const Color(0xFF10191C),
+      backgroundColor: _scannerBackground,
       foregroundColor: Colors.white,
       title: Text(widget.session.namaKelas),
       actions: [
@@ -229,7 +280,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
                           vertical: 10,
                         ),
                         child: Text(
-                          'HADIR: $_count',
+                          '$_count hadir',
                           style: const TextStyle(
                             color: Colors.white,
                             fontWeight: FontWeight.w800,
@@ -261,8 +312,8 @@ class _ScannerScreenState extends State<ScannerScreen> {
             width: double.infinity,
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             decoration: const BoxDecoration(
-              color: Color(0xFFF4F7F8),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+              color: Color(0xFFF7F7F4),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -286,10 +337,16 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     ),
                   ],
                 ),
-                FilledButton.tonalIcon(
-                  onPressed: _endSession,
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  label: const Text('Akhiri presensi'),
+                Align(
+                  alignment: Alignment.center,
+                  child: TextButton.icon(
+                    onPressed: _endSession,
+                    icon: const Icon(Icons.stop_circle_outlined),
+                    label: const Text('Akhiri presensi'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Theme.of(context).colorScheme.error,
+                    ),
+                  ),
                 ),
               ],
             ),
@@ -321,7 +378,7 @@ class _BarcodeOverlay extends StatelessWidget {
             rect: rect,
             child: DecoratedBox(
               decoration: BoxDecoration(
-                border: Border.all(color: const Color(0xFF6EF0CB), width: 2),
+                border: Border.all(color: _scannerAccent, width: 2),
                 borderRadius: BorderRadius.circular(14),
               ),
             ),

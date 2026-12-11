@@ -1,8 +1,10 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:sqflite/sqflite.dart';
 
 import '../core/database/local_database.dart';
+import '../core/utils/nim_parser.dart';
 import '../models/attendance_record_model.dart';
 import '../models/presensi_session_model.dart';
 import '../models/mahasiswa_model.dart';
@@ -26,31 +28,68 @@ class AttendanceRepository {
           'status': student.status,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         }, conflictAlgorithm: ConflictAlgorithm.replace);
-        await txn.update('attendance_records', {'nama_lengkap': student.nama},
-            where: 'nim = ? AND nama_lengkap IS NULL', whereArgs: [student.nim]);
+        await txn.update(
+          'attendance_records',
+          {'nama_lengkap': student.nama},
+          where: 'nim = ? AND nama_lengkap IS NULL',
+          whereArgs: [student.nim],
+        );
       }
       await batch.commit(noResult: true);
     });
   }
 
   Future<PresensiSession> createSession(String name) async {
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty || normalizedName.length > 100) {
+      throw const FormatException(
+        'Nama mata kuliah atau kelas harus diisi (maksimal 100 karakter).',
+      );
+    }
     final db = await _local.database;
     final now = DateTime.now().toUtc().toIso8601String();
     final id = _uuid();
     await db.transaction((txn) async {
-      await txn.update('presensi_sessions', {
-        'waktu_selesai': now,
-      }, where: 'waktu_selesai IS NULL');
+      final activeSessions = await txn.query(
+        'presensi_sessions',
+        where: 'waktu_selesai IS NULL',
+      );
+      for (final session in activeSessions) {
+        await txn.update(
+          'presensi_sessions',
+          {
+            'waktu_selesai': now,
+            'sync_status': session['sync_status'] == 'synced'
+                ? 'pending'
+                : session['sync_status'],
+          },
+          where: 'local_id = ?',
+          whereArgs: [session['local_id']],
+        );
+        if (session['sync_status'] == 'pending_update') {
+          await _saveMutation(txn, {
+            'entity_type': 'session',
+            'entity_local_id': session['local_id'],
+            'session_local_id': session['local_id'],
+            'operation': 'update_session',
+            'payload': {
+              'local_id': session['local_id'],
+              'nama_kelas': session['nama_kelas'],
+              'waktu_selesai': now,
+            },
+          });
+        }
+      }
       await txn.insert('presensi_sessions', {
         'local_id': id,
-        'nama_kelas': name,
+        'nama_kelas': normalizedName,
         'waktu_mulai': now,
         'sync_status': 'pending',
       });
     });
     return PresensiSession(
       localId: id,
-      namaKelas: name,
+      namaKelas: normalizedName,
       waktuMulai: now,
       syncStatus: 'pending',
     );
@@ -77,9 +116,27 @@ class AttendanceRepository {
     return rows.map(AttendanceRecord.fromMap).toList();
   }
 
-  Future<ScanResult> recordNim(String sessionId, String nim) async {
+  Future<ScanResult> recordNim(
+    String sessionId,
+    String nim, {
+    String source = 'barcode',
+  }) async {
+    if (!NimParser.isValid(nim)) {
+      throw const FormatException('NIM harus berupa 8–15 digit angka.');
+    }
     final db = await _local.database;
     return db.transaction((txn) async {
+      final session = await txn.query(
+        'presensi_sessions',
+        columns: ['waktu_selesai'],
+        where: 'local_id = ?',
+        whereArgs: [sessionId],
+        limit: 1,
+      );
+      if (session.isEmpty) throw StateError('Sesi presensi tidak ditemukan.');
+      if (session.first['waktu_selesai'] != null) {
+        throw StateError('Sesi sudah berakhir. Scan baru tidak dapat dicatat.');
+      }
       final existing = await txn.query(
         'attendance_records',
         where: 'session_local_id = ? AND nim = ?',
@@ -108,6 +165,7 @@ class AttendanceRepository {
         'nama_lengkap': student.isEmpty ? null : student.first['nama_lengkap'],
         'scanned_at': now,
         'sync_status': 'pending',
+        'source': source,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
       final row = (await txn.query(
         'attendance_records',
@@ -122,49 +180,302 @@ class AttendanceRepository {
     });
   }
 
+  Future<void> updateSessionName(String sessionId, String name) async {
+    final normalizedName = name.trim();
+    if (normalizedName.isEmpty || normalizedName.length > 100) {
+      throw const FormatException(
+        'Nama mata kuliah atau kelas harus diisi (maksimal 100 karakter).',
+      );
+    }
+    final db = await _local.database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'presensi_sessions',
+        where: 'local_id = ?',
+        whereArgs: [sessionId],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Sesi presensi tidak ditemukan.');
+      final session = rows.first;
+      final records = await txn.query(
+        'attendance_records',
+        columns: ['sync_status', 'sync_attempted'],
+        where: 'session_local_id = ?',
+        whereArgs: [sessionId],
+      );
+      final hasServerData =
+          session['sync_status'] != 'pending' ||
+          session['sync_attempted'] == 1 ||
+          records.any(
+            (record) =>
+                record['sync_status'] != 'pending' ||
+                record['sync_attempted'] == 1,
+          );
+      final status = hasServerData ? 'pending_update' : 'pending';
+      await txn.update(
+        'presensi_sessions',
+        {'nama_kelas': normalizedName, 'sync_status': status},
+        where: 'local_id = ?',
+        whereArgs: [sessionId],
+      );
+      if (hasServerData) {
+        await _saveMutation(txn, {
+          'entity_type': 'session',
+          'entity_local_id': sessionId,
+          'session_local_id': sessionId,
+          'operation': 'update_session',
+          'payload': {
+            'local_id': sessionId,
+            'nama_kelas': normalizedName,
+            'waktu_selesai': session['waktu_selesai'],
+          },
+        });
+      }
+    });
+  }
+
+  Future<bool> deleteSession(String sessionId) async {
+    final db = await _local.database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'presensi_sessions',
+        where: 'local_id = ?',
+        whereArgs: [sessionId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final session = rows.first;
+      final records = await txn.query(
+        'attendance_records',
+        where: 'session_local_id = ?',
+        whereArgs: [sessionId],
+      );
+      final hasServerData =
+          session['sync_status'] != 'pending' ||
+          session['sync_attempted'] == 1 ||
+          records.any(
+            (record) =>
+                record['sync_status'] != 'pending' ||
+                record['sync_attempted'] == 1,
+          );
+      if (hasServerData) {
+        await _saveMutation(txn, {
+          'entity_type': 'session',
+          'entity_local_id': sessionId,
+          'session_local_id': sessionId,
+          'operation': 'delete_session',
+          'payload': {
+            'local_id': sessionId,
+            'records': records
+                .map(
+                  (record) => {
+                    'local_id': record['local_id'],
+                    'nim': record['nim'],
+                    'waktu_scan': record['scanned_at'],
+                  },
+                )
+                .toList(),
+          },
+        });
+      }
+      await txn.delete(
+        'presensi_sessions',
+        where: 'local_id = ?',
+        whereArgs: [sessionId],
+      );
+      return hasServerData;
+    });
+  }
+
+  Future<void> updateAttendanceRecord({
+    required String localId,
+    required String nim,
+    required DateTime scannedAt,
+  }) async {
+    if (!NimParser.isValid(nim)) {
+      throw const FormatException('NIM harus berupa 8–15 digit angka.');
+    }
+    final db = await _local.database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'attendance_records',
+        where: 'local_id = ?',
+        whereArgs: [localId],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Catatan kehadiran tidak ditemukan.');
+      final record = rows.first;
+      final sessionId = record['session_local_id']! as String;
+      final duplicate = await txn.query(
+        'attendance_records',
+        columns: ['local_id'],
+        where: 'session_local_id = ? AND nim = ? AND local_id != ?',
+        whereArgs: [sessionId, nim, localId],
+        limit: 1,
+      );
+      if (duplicate.isNotEmpty) throw const DuplicateAttendanceException();
+
+      final wasSynced =
+          record['sync_status'] != 'pending' || record['sync_attempted'] == 1;
+      final scannedAtUtc = scannedAt.toUtc().toIso8601String();
+      await txn.update(
+        'attendance_records',
+        {
+          'nim': nim,
+          'scanned_at': scannedAtUtc,
+          'sync_status': wasSynced ? 'pending_update' : 'pending',
+          'error_message': null,
+        },
+        where: 'local_id = ?',
+        whereArgs: [localId],
+      );
+      if (wasSynced) {
+        await _saveMutation(txn, {
+          'entity_type': 'attendance',
+          'entity_local_id': localId,
+          'session_local_id': sessionId,
+          'operation': 'update_attendance',
+          'payload': {
+            'local_id': localId,
+            'session_local_id': sessionId,
+            'nim': nim,
+            'waktu_scan': scannedAtUtc,
+          },
+        });
+      }
+    });
+  }
+
+  Future<bool> deleteAttendanceRecord(String localId) async {
+    final db = await _local.database;
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'attendance_records',
+        where: 'local_id = ?',
+        whereArgs: [localId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final record = rows.first;
+      final sessionId = record['session_local_id']! as String;
+      final needsServerDelete =
+          record['sync_status'] != 'pending' || record['sync_attempted'] == 1;
+      if (needsServerDelete) {
+        await _saveMutation(txn, {
+          'entity_type': 'attendance',
+          'entity_local_id': localId,
+          'session_local_id': sessionId,
+          'operation': 'delete_attendance',
+          'payload': {'local_id': localId, 'session_local_id': sessionId},
+        });
+      }
+      await txn.delete(
+        'attendance_records',
+        where: 'local_id = ?',
+        whereArgs: [localId],
+      );
+      return needsServerDelete;
+    });
+  }
+
+  Future<int> pendingMutationCount({String? sessionId}) async {
+    final db = await _local.database;
+    final rows = await db.rawQuery(
+      sessionId == null ? 'SELECT COUNT(*) AS count FROM sync_mutations' : 'SELECT COUNT(*) AS count FROM sync_mutations WHERE session_local_id = ?',
+      sessionId == null ? null : [sessionId],
+    );
+    return Sqflite.firstIntValue(rows) ?? 0;
+  }
+
   Future<void> endSession(String sessionId) async {
     final db = await _local.database;
-    await db.update(
-      'presensi_sessions',
-      {'waktu_selesai': DateTime.now().toUtc().toIso8601String()},
-      where: 'local_id = ? AND waktu_selesai IS NULL',
-      whereArgs: [sessionId],
-    );
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'presensi_sessions',
+        where: 'local_id = ? AND waktu_selesai IS NULL',
+        whereArgs: [sessionId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return;
+      final session = rows.first;
+      final finishedAt = DateTime.now().toUtc().toIso8601String();
+      await txn.update(
+        'presensi_sessions',
+        {
+          'waktu_selesai': finishedAt,
+          'sync_status': session['sync_status'] == 'synced'
+              ? 'pending'
+              : session['sync_status'],
+        },
+        where: 'local_id = ?',
+        whereArgs: [sessionId],
+      );
+      if (session['sync_status'] == 'pending_update') {
+        await _saveMutation(txn, {
+          'entity_type': 'session',
+          'entity_local_id': sessionId,
+          'session_local_id': sessionId,
+          'operation': 'update_session',
+          'payload': {
+            'local_id': sessionId,
+            'nama_kelas': session['nama_kelas'],
+            'waktu_selesai': finishedAt,
+          },
+        });
+      }
+    });
   }
 
   Future<Map<String, dynamic>> pendingPayload() async {
     final db = await _local.database;
-    final sessions = await db.rawQuery(
-      '''SELECT DISTINCT s.* FROM presensi_sessions s
-      LEFT JOIN attendance_records a ON a.session_local_id = s.local_id
-      WHERE s.sync_status = 'pending' OR a.sync_status = 'pending'
-      ORDER BY s.waktu_mulai''',
-    );
-    final result = <Map<String, dynamic>>[];
-    for (final session in sessions) {
-      final records = await db.query(
-        'attendance_records',
-        where: "session_local_id = ? AND sync_status = 'pending'",
-        whereArgs: [session['local_id']],
-        orderBy: 'scanned_at',
+    return db.transaction((txn) async {
+      final sessions = await txn.rawQuery(
+        '''SELECT DISTINCT s.* FROM presensi_sessions s
+        LEFT JOIN attendance_records a ON a.session_local_id = s.local_id
+        WHERE s.sync_status IN ('pending', 'synced')
+          AND (s.sync_status = 'pending' OR a.sync_status = 'pending')
+        ORDER BY s.waktu_mulai''',
       );
-      result.add({
-        'local_id': session['local_id'],
-        'nama_kelas': session['nama_kelas'],
-        'waktu_mulai': session['waktu_mulai'],
-        'waktu_selesai': session['waktu_selesai'],
-        'records': records
-            .map(
-              (record) => {
-                'local_id': record['local_id'],
-                'nim': record['nim'],
-                'waktu_scan': record['scanned_at'],
-              },
-            )
-            .toList(),
-      });
-    }
-    return {'sessions': result};
+      final result = <Map<String, dynamic>>[];
+      for (final session in sessions) {
+        await txn.update(
+          'presensi_sessions',
+          {'sync_attempted': 1},
+          where: "local_id = ? AND sync_status = 'pending'",
+          whereArgs: [session['local_id']],
+        );
+        final records = await txn.query(
+          'attendance_records',
+          where: "session_local_id = ? AND sync_status = 'pending'",
+          whereArgs: [session['local_id']],
+          orderBy: 'scanned_at',
+        );
+        for (final record in records) {
+          await txn.update(
+            'attendance_records',
+            {'sync_attempted': 1},
+            where: 'local_id = ?',
+            whereArgs: [record['local_id']],
+          );
+        }
+        result.add({
+          'local_id': session['local_id'],
+          'nama_kelas': session['nama_kelas'],
+          'waktu_mulai': session['waktu_mulai'],
+          'waktu_selesai': session['waktu_selesai'],
+          'records': records
+              .map(
+                (record) => {
+                  'local_id': record['local_id'],
+                  'nim': record['nim'],
+                  'waktu_scan': record['scanned_at'],
+                },
+              )
+              .toList(),
+        });
+      }
+      return {'sessions': result};
+    });
   }
 
   Future<void> applySyncResults(Map<String, dynamic> data) async {
@@ -172,26 +483,49 @@ class AttendanceRepository {
     await db.transaction((txn) async {
       for (final item in (data['sessions'] as List? ?? const [])) {
         final value = item as Map<String, dynamic>;
+        final status = _validatedSyncStatus(value['status']);
         await txn.update(
           'presensi_sessions',
-          {'sync_status': value['status'] ?? 'synced'},
+          {'sync_status': status},
           where: 'local_id = ?',
           whereArgs: [value['local_id']],
         );
       }
       for (final item in (data['records'] as List? ?? const [])) {
         final value = item as Map<String, dynamic>;
+        final status = _validatedSyncStatus(value['status']);
         await txn.update(
           'attendance_records',
-          {
-            'sync_status': value['status'] ?? 'synced',
-            'error_message': value['message'],
-          },
+          {'sync_status': status, 'error_message': value['message']},
           where: 'local_id = ?',
           whereArgs: [value['local_id']],
         );
       }
     });
+  }
+
+  Future<void> _saveMutation(
+    Transaction txn,
+    Map<String, Object?> mutation,
+  ) async {
+    await txn.insert('sync_mutations', {
+      'operation_id': _uuid(),
+      'entity_type': mutation['entity_type'],
+      'entity_local_id': mutation['entity_local_id'],
+      'session_local_id': mutation['session_local_id'],
+      'operation': mutation['operation'],
+      'payload': jsonEncode(mutation['payload']),
+      'created_at': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  String _validatedSyncStatus(Object? status) {
+    if (status is String && const {'synced', 'rejected'}.contains(status)) {
+      return status;
+    }
+    throw const FormatException(
+      'Respons sinkronisasi tidak memiliki status yang valid.',
+    );
   }
 
   String _uuid() {
@@ -204,4 +538,10 @@ class AttendanceRepository {
         .join();
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
+}
+
+class DuplicateAttendanceException implements Exception {
+  const DuplicateAttendanceException();
+  @override
+  String toString() => 'NIM sudah tercatat pada sesi ini.';
 }

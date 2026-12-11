@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/utils/nim_parser.dart';
 
@@ -22,49 +23,49 @@ class _ManualNimScreenState extends State<ManualNimScreen> {
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    Navigator.of(context).pop(NimParser.sanitize(_controller.text));
+    Navigator.of(context).pop(_controller.text);
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Input NIM manual')),
+    appBar: AppBar(title: const Text('Input NIM')),
     body: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(20),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
         child: Form(
           key: _formKey,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Masukkan NIM dari KTM untuk mencatat kehadiran.',
-                style: TextStyle(color: Colors.black54),
+              Text(
+                'Masukkan NIM sesuai KTM.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 18),
               TextFormField(
                 controller: _controller,
                 autofocus: false,
                 keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 maxLength: 15,
                 textInputAction: TextInputAction.done,
                 onFieldSubmitted: (_) => _submit(),
-                validator: (value) {
-                  final nim = NimParser.sanitize(value ?? '');
-                  return NimParser.isValid(nim)
-                      ? null
-                      : 'NIM harus berupa 8–15 digit angka.';
-                },
+                validator: (value) => NimParser.isValid(value ?? '')
+                    ? null
+                    : 'NIM harus berupa 8–15 digit angka.',
                 decoration: const InputDecoration(
-                  labelText: 'Nomor Induk Mahasiswa',
-                  border: OutlineInputBorder(),
+                  labelText: 'NIM',
                   prefixIcon: Icon(Icons.badge_outlined),
+                  counterText: '',
                 ),
               ),
               const SizedBox(height: 12),
               FilledButton.icon(
                 onPressed: _submit,
-                icon: const Icon(Icons.how_to_reg),
-                label: const Text('Catat hadir'),
+                icon: const Icon(Icons.check),
+                label: const Text('Catat kehadiran'),
                 style: FilledButton.styleFrom(
                   minimumSize: const Size.fromHeight(52),
                 ),

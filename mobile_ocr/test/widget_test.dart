@@ -1,30 +1,17 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:mobile_ocr/main.dart';
+import 'package:mobile_ocr/core/utils/nim_parser.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  test('accepts NIM with 8 to 15 digits', () {
+    expect(NimParser.isValid('12345678'), isTrue);
+    expect(NimParser.isValid('123456789012345'), isTrue);
+  });
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
-    await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+  test('rejects invalid length and non-digit barcode content', () {
+    expect(NimParser.isValid('1234567'), isFalse);
+    expect(NimParser.isValid('1234567890123456'), isFalse);
+    expect(NimParser.isValid('1234 5678'), isFalse);
+    expect(NimParser.isValid('1234A678'), isFalse);
   });
 }

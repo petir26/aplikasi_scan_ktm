@@ -7,6 +7,7 @@ class AttendanceRecord {
     required this.scannedAt,
     required this.syncStatus,
     this.errorMessage,
+    this.source = 'barcode',
   });
   final String localId;
   final String sessionLocalId;
@@ -15,6 +16,7 @@ class AttendanceRecord {
   final String scannedAt;
   final String syncStatus;
   final String? errorMessage;
+  final String source;
 
   factory AttendanceRecord.fromMap(Map<String, Object?> map) =>
       AttendanceRecord(
@@ -25,7 +27,10 @@ class AttendanceRecord {
         scannedAt: map['scanned_at']! as String,
         syncStatus: map['sync_status']! as String,
         errorMessage: map['error_message'] as String?,
+        source: map['source'] as String? ?? 'barcode',
       );
+
+  bool get isVerified => namaLengkap != null;
 }
 
 class ScanResult {
