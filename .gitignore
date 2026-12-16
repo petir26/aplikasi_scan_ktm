@@ -22,3 +22,9 @@
 .DS_Store
 Thumbs.db
 .vscode/
+
+# Data roster and troubleshooting files are local inputs, not project source.
+**/app/Database/*.xlsx
+api_ocr_scan_ci4/app/Database/db_ktm_scanner.sql
+error/
+**/*.lnk

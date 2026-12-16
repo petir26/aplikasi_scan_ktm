@@ -6,6 +6,7 @@ import '../models/attendance_record_model.dart';
 import '../models/presensi_session_model.dart';
 import '../repositories/attendance_repository.dart';
 import '../services/attendance_sync_service.dart';
+import 'student_detail_screen.dart';
 
 class AttendanceListScreen extends StatefulWidget {
   const AttendanceListScreen({super.key, required this.session});
@@ -41,10 +42,10 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
         _error = null;
         _loading = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'Daftar hadir belum dapat dimuat: $error';
+        _error = 'Daftar hadir tidak dapat dimuat. Tarik untuk mencoba lagi.';
         _loading = false;
       });
     }
@@ -56,20 +57,22 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
       _error = null;
     });
     try {
-      final syncedRecords = await _syncService.syncPending();
+      final syncedItems = await _syncService.syncPending();
       await _load();
       if (!mounted) return;
       final message = _pendingChanges > 0
-          ? '$syncedRecords catatan baru dikonfirmasi server. '
-                '$_pendingChanges perubahan edit/hapus menunggu dukungan API.'
-          : '$syncedRecords catatan baru dikonfirmasi server.';
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
-    } catch (error) {
+          ? 'Beberapa perubahan belum tersinkron. Periksa data dan coba lagi.'
+          : syncedItems > 0
+          ? 'Sinkronisasi selesai.'
+          : 'Tidak ada perubahan untuk disinkronkan.';
+      if (_pendingChanges == 0) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(message)));
+      }
+    } catch (_) {
       if (mounted) {
         setState(
-          () => _error =
-              'Sinkronisasi gagal: $error. Data tetap tersimpan di perangkat.',
+          () => _error = 'Sinkronisasi belum berhasil. Periksa koneksi ke server dan coba lagi.',
         );
       }
     } finally {
@@ -93,8 +96,8 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
             return null;
           } on DuplicateAttendanceException {
             return 'NIM sudah tercatat pada sesi ini. Gunakan NIM lain.';
-          } catch (error) {
-            return 'Perubahan belum tersimpan: $error';
+          } catch (_) {
+            return 'Perubahan tidak dapat disimpan. Coba lagi.';
           }
         },
       ),
@@ -107,8 +110,7 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Hapus catatan kehadiran?'),
         content: Text(
-          'Catatan NIM ${record.nim} akan dihapus dari perangkat. '
-          '${record.syncStatus == 'pending' ? '' : 'Catatan yang pernah tersinkron tetap ada di server sampai API mendukung penghapusan.'}',
+          'Catatan NIM ${record.nim} akan dihapus. Jika sudah tersinkron, penghapusan dikirim ke server saat sinkronisasi berikutnya.',
         ),
         actions: [
           TextButton(
@@ -133,15 +135,69 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
         SnackBar(
           content: Text(
             needsServerDelete
-                ? 'Catatan dihapus dari perangkat. Penghapusan server menunggu dukungan API.'
-                : 'Catatan dihapus dari perangkat.',
+                ? 'Catatan dihapus. Perubahan menunggu sinkronisasi.'
+                : 'Catatan dihapus.',
           ),
         ),
       );
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Catatan belum dapat dihapus: $error')),
+        const SnackBar(
+          content: Text('Catatan tidak dapat dihapus. Coba lagi.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openStudentDetail(String nim) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => StudentDetailScreen(nim: nim)));
+  }
+
+  Future<void> _toggleAttendanceVerification(AttendanceRecord record) async {
+    final nextValue = !record.attendanceVerified;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          nextValue ? 'Verifikasi kehadiran?' : 'Batalkan verifikasi?',
+        ),
+        content: Text(
+          nextValue
+              ? 'Konfirmasi bahwa mahasiswa dengan NIM ${record.nim} benar hadir di kelas.'
+              : 'Status verifikasi kehadiran NIM ${record.nim} akan dibatalkan.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(nextValue ? 'Verifikasi hadir' : 'Batalkan'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _attendance.setAttendanceVerified(record.localId, nextValue);
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            nextValue ? 'Kehadiran diverifikasi.' : 'Verifikasi dibatalkan.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Status verifikasi tidak dapat disimpan. Coba lagi.'),
+        ),
       );
     }
   }
@@ -189,7 +245,7 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
                 if (_pendingChanges > 0) ...[
                   const SizedBox(height: 8),
                   Text(
-                    '$_pendingChanges perubahan lokal menunggu dukungan API edit/hapus.',
+                    '$_pendingChanges perubahan menunggu sinkronisasi.',
                     style: TextStyle(
                       color: Theme.of(context).colorScheme.error,
                     ),
@@ -255,6 +311,7 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
         record.namaLengkap ?? 'NIM ${record.nim}',
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
+      onTap: () => _openStudentDetail(record.nim),
       subtitle: Padding(
         padding: const EdgeInsets.only(top: 5),
         child: Column(
@@ -267,11 +324,25 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
               runSpacing: 4,
               children: [
                 Text(_sourceLabel(record.source)),
-                Text(
-                  record.isVerified ? 'Nama dari cache' : 'Belum diverifikasi',
-                ),
+                Text(_verificationLabel(record)),
                 Text(_syncStatusLabel(record.syncStatus)),
               ],
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _toggleAttendanceVerification(record),
+                icon: Icon(
+                  record.attendanceVerified
+                      ? Icons.verified
+                      : Icons.fact_check_outlined,
+                ),
+                label: Text(
+                  record.attendanceVerified
+                      ? 'Terverifikasi · ubah'
+                      : 'Verifikasi kehadiran',
+                ),
+              ),
             ),
             if (record.syncStatus == 'rejected' && record.errorMessage != null)
               Padding(
@@ -306,6 +377,13 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
 
   String _sourceLabel(String source) =>
       source == 'manual' ? 'Input manual' : 'Barcode KTM';
+
+  String _verificationLabel(AttendanceRecord record) {
+    if (!record.attendanceVerified) return 'Belum diverifikasi dosen';
+    final verifiedAt = record.verifiedAt;
+    if (verifiedAt == null) return 'Hadir terverifikasi dosen';
+    return 'Diverifikasi ${_formatTime(DateTime.parse(verifiedAt).toLocal())}';
+  }
 
   String _syncStatusLabel(String status) => switch (status) {
     'synced' => 'Tersinkron',

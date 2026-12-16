@@ -1,26 +1,46 @@
-# KTM Scanner REST API (CodeIgniter 4)
+# REST API Presensi KTM
 
-REST API CodeIgniter 4 untuk menyediakan data master mahasiswa dan menerima sinkronisasi presensi offline dari aplikasi Flutter.
+Backend CodeIgniter 4 untuk data mahasiswa dan sinkronisasi presensi dari aplikasi Flutter. API mengembalikan JSON dan dapat digunakan oleh klien lain yang memiliki API key.
 
-## Persiapan
+## Persiapan lokal
 
-1. Buat database MySQL `db_ktm_scanner`.
-2. Sesuaikan kredensial database dan `API_KEY` di `.env`.
-3. Jalankan migration dan data contoh:
+Perlu PHP 8.2+, Composer, dan MySQL/MariaDB.
 
-```bash
+```powershell
+composer install
+```
+
+Jika belum ada `.env`, salin konfigurasi contoh dengan `Copy-Item .env.example .env`. Isi kredensial database dan `API_KEY`, lalu buat database `db_ktm_scanner`. Untuk database baru, jalankan:
+
+```powershell
 php spark migrate
 php spark db:seed MahasiswaSeeder
 php spark serve --host 0.0.0.0 --port 8080
 ```
 
-API memakai header `X-API-KEY`. Nilai awal prototipe: `dev-ktm-scanner-key`; ganti sebelum dipakai di luar pengembangan lokal.
+Seeder menambahkan dua data contoh. Untuk data mahasiswa kelompok, impor file roster yang dibagikan secara privat, lalu jalankan migration. Dump roster dan spreadsheet tidak disimpan di repository.
+
+## Autentikasi
+
+Kirim API key pada setiap permintaan:
+
+```http
+X-API-KEY: <API_KEY>
+```
 
 ## Endpoint
 
-- `GET /api/mahasiswa` — unduh data mahasiswa untuk cache offline; dapat menerima `?updated_since=<ISO-8601-UTC>`.
-- `GET /api/mahasiswa/{nim}` — detail mahasiswa (endpoint pemeriksaan online).
-- `POST /api/presensi/sinkronisasi` — kirim sesi dan catatan hadir lokal secara batch; setiap catatan diproses idempoten dan mendapat status tersendiri.
-- Endpoint lama `POST /api/log-scan` dan `GET /api/log-scan?sesi=...` tetap tersedia untuk kompatibilitas prototipe sebelumnya.
+| Method | Endpoint | Keterangan |
+|---|---|---|
+| GET | `/api/mahasiswa` | Mengambil daftar mahasiswa; menerima `updated_since` untuk pembaruan data. |
+| GET | `/api/mahasiswa/{nim}` | Mengambil profil mahasiswa berdasarkan NIM. |
+| GET | `/api/presensi` | Mengambil seluruh sesi presensi dan catatan server. Bisa difilter dengan `session_id={uuid}`. |
+| POST | `/api/presensi/sinkronisasi` | Membuat sesi/catatan, memperbarui data/verifikasi, dan memproses operasi hapus. Hasil dikembalikan per item. |
 
-Semua endpoint membutuhkan `X-API-KEY`. Migration membuat tabel master mahasiswa, riwayat lama, sesi presensi tersinkron, dan catatan kehadiran. Seeder memasukkan dua mahasiswa contoh dari PRD.
+Operasi perubahan memakai `operation_id` UUID agar permintaan hapus yang diulang aman. NIM diverifikasi terhadap tabel `mahasiswa`; NIM yang tidak terdaftar mendapat status `rejected`. Pasangan `(session_local_id, nim)` harus unik.
+
+Migration ada di `app/Database/Migrations`. Migration terbaru menambahkan kolom profil dan verifikasi yang belum tersedia tanpa menambah ulang kolom yang sudah ada.
+
+## Batasan prototipe
+
+API memakai satu API key bersama. Belum ada akun atau role dosen, sehingga data verifikasi belum mencatat identitas verifikator. Gunakan autentikasi pengguna dan HTTPS sebelum API dibuka ke jaringan publik.

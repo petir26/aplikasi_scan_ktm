@@ -8,14 +8,11 @@ import '../core/utils/nim_parser.dart';
 import '../models/attendance_record_model.dart';
 import '../models/presensi_session_model.dart';
 import '../models/mahasiswa_model.dart';
-import '../services/api_service.dart';
 
 class AttendanceRepository {
-  AttendanceRepository({LocalDatabase? localDatabase, ApiService? apiService})
-    : _local = localDatabase ?? LocalDatabase.instance,
-      _api = apiService ?? ApiService();
+  AttendanceRepository({LocalDatabase? localDatabase})
+    : _local = localDatabase ?? LocalDatabase.instance;
   final LocalDatabase _local;
-  final ApiService _api;
 
   Future<void> cacheMahasiswa(List<Mahasiswa> students) async {
     final db = await _local.database;
@@ -119,6 +116,39 @@ class AttendanceRepository {
     return rows.map(AttendanceRecord.fromMap).toList();
   }
 
+  Future<void> setAttendanceVerified(String localId, bool verified) async {
+    final db = await _local.database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'attendance_records',
+        columns: ['sync_status', 'sync_attempted'],
+        where: 'local_id = ?',
+        whereArgs: [localId],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Catatan kehadiran tidak ditemukan.');
+      final record = rows.first;
+      final alreadySent =
+          record['sync_status'] == 'synced' ||
+          record['sync_status'] == 'rejected' ||
+          record['sync_status'] == 'pending_update' ||
+          record['sync_attempted'] == 1;
+      await txn.update(
+        'attendance_records',
+        {
+          'is_verified': verified ? 1 : 0,
+          'verified_at': verified
+              ? DateTime.now().toUtc().toIso8601String()
+              : null,
+          'sync_status': alreadySent ? 'pending_update' : 'pending',
+          'error_message': null,
+        },
+        where: 'local_id = ?',
+        whereArgs: [localId],
+      );
+    });
+  }
+
   Future<ScanResult> recordNim(
     String sessionId,
     String nim, {
@@ -127,9 +157,6 @@ class AttendanceRepository {
     if (!NimParser.isValid(nim)) {
       throw const FormatException('NIM harus berupa 8–15 digit angka.');
     }
-    // Only create an attendance record after the server confirms this NIM
-    // exists in the mahasiswa table. Local cache alone is not authoritative.
-    await _api.verifyMahasiswa(nim);
     final db = await _local.database;
     return db.transaction((txn) async {
       final session = await txn.query(
@@ -335,20 +362,6 @@ class AttendanceRepository {
         where: 'local_id = ?',
         whereArgs: [localId],
       );
-      if (wasSynced) {
-        await _saveMutation(txn, {
-          'entity_type': 'attendance',
-          'entity_local_id': localId,
-          'session_local_id': sessionId,
-          'operation': 'update_attendance',
-          'payload': {
-            'local_id': localId,
-            'session_local_id': sessionId,
-            'nim': nim,
-            'waktu_scan': scannedAtUtc,
-          },
-        });
-      }
     });
   }
 
@@ -438,8 +451,8 @@ class AttendanceRepository {
       final sessions = await txn.rawQuery(
         '''SELECT DISTINCT s.* FROM presensi_sessions s
         LEFT JOIN attendance_records a ON a.session_local_id = s.local_id
-        WHERE s.sync_status IN ('pending', 'synced')
-          AND (s.sync_status = 'pending' OR a.sync_status = 'pending')
+        WHERE s.sync_status IN ('pending', 'pending_update', 'synced')
+          AND (s.sync_status IN ('pending', 'pending_update') OR a.sync_status IN ('pending', 'pending_update'))
         ORDER BY s.waktu_mulai''',
       );
       final result = <Map<String, dynamic>>[];
@@ -452,7 +465,7 @@ class AttendanceRepository {
         );
         final records = await txn.query(
           'attendance_records',
-          where: "session_local_id = ? AND sync_status = 'pending'",
+          where: "session_local_id = ? AND sync_status IN ('pending', 'pending_update')",
           whereArgs: [session['local_id']],
           orderBy: 'scanned_at',
         );
@@ -475,12 +488,32 @@ class AttendanceRepository {
                   'local_id': record['local_id'],
                   'nim': record['nim'],
                   'waktu_scan': record['scanned_at'],
+                  'is_verified': record['is_verified'] == 1,
+                  'verified_at': record['verified_at'],
                 },
               )
               .toList(),
         });
       }
-      return {'sessions': result};
+      final mutations = await txn.query(
+        'sync_mutations',
+        orderBy: 'created_at',
+      );
+      return {
+        'sessions': result,
+        'mutations': mutations
+            .map(
+              (mutation) => {
+                'operation_id': mutation['operation_id'],
+                'entity_type': mutation['entity_type'],
+                'entity_local_id': mutation['entity_local_id'],
+                'session_local_id': mutation['session_local_id'],
+                'operation': mutation['operation'],
+                'payload': jsonDecode(mutation['payload']! as String),
+              },
+            )
+            .toList(),
+      };
     });
   }
 
@@ -506,6 +539,31 @@ class AttendanceRepository {
           where: 'local_id = ?',
           whereArgs: [value['local_id']],
         );
+        await txn.delete(
+          'sync_mutations',
+          where: 'entity_type = ? AND entity_local_id = ?',
+          whereArgs: ['attendance', value['local_id']],
+        );
+      }
+      for (final item in (data['mutations'] as List? ?? const [])) {
+        final value = item as Map<String, dynamic>;
+        final status = _validatedSyncStatus(value['status']);
+        if (status == 'synced') {
+          await txn.delete(
+            'sync_mutations',
+            where: 'operation_id = ?',
+            whereArgs: [value['operation_id']],
+          );
+          if (value['entity_type'] == 'session' &&
+              value['operation'] == 'update_session') {
+            await txn.update(
+              'presensi_sessions',
+              {'sync_status': 'synced'},
+              where: 'local_id = ?',
+              whereArgs: [value['entity_local_id']],
+            );
+          }
+        }
       }
     });
   }

@@ -37,10 +37,10 @@ class _ScannerScreenState extends State<ScannerScreen> {
     try {
       final records = await _attendance.getRecords(widget.session.localId);
       if (mounted) setState(() => _count = records.length);
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _message = 'Jumlah hadir belum dapat dimuat: $error';
+          _message = 'Jumlah hadir belum dapat dimuat.';
           _messageColor = Colors.orangeAccent;
         });
       }
@@ -92,7 +92,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       } else {
         setState(() {
           _count++;
-          _message = 'Tersimpan offline · NIM $nim';
+          _message = 'Kehadiran dicatat · NIM $nim';
           _messageColor = _scannerAccent;
         });
         if (!scannerStopped) await _scanner.stop();
@@ -109,7 +109,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
             ),
             title: const Text('NIM berhasil dicatat'),
             content: Text(
-              'NIM $nim sudah masuk presensi ${widget.session.namaKelas}. Data tersimpan di perangkat dan bisa disinkronkan nanti.',
+              'NIM $nim tercatat pada presensi ${widget.session.namaKelas}.',
             ),
             actions: [
               FilledButton(
@@ -120,10 +120,10 @@ class _ScannerScreenState extends State<ScannerScreen> {
           ),
         );
       }
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _message = 'Gagal menyimpan scan: $error';
+          _message = 'Kehadiran tidak dapat dicatat. Coba lagi.';
           _messageColor = Colors.redAccent;
         });
       }
@@ -160,10 +160,10 @@ class _ScannerScreenState extends State<ScannerScreen> {
           source: 'manual',
         );
       }
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _message = 'Input manual gagal: $error';
+          _message = 'Input NIM tidak dapat dibuka. Coba lagi.';
           _messageColor = Colors.redAccent;
         });
       }
@@ -216,10 +216,12 @@ class _ScannerScreenState extends State<ScannerScreen> {
     if (confirmed != true) return;
     try {
       await _attendance.endSession(widget.session.localId);
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Sesi belum dapat diakhiri: $error')),
+          const SnackBar(
+            content: Text('Sesi tidak dapat diakhiri. Coba lagi.'),
+          ),
         );
       }
       return;

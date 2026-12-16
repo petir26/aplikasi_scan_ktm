@@ -16,10 +16,21 @@ class AttendanceSyncService {
 
   Future<int> syncPending() async {
     final payload = await _attendance.pendingPayload();
-    if ((payload['sessions'] as List).isEmpty) return 0;
+    if ((payload['sessions'] as List).isEmpty &&
+        (payload['mutations'] as List).isEmpty) {
+      return 0;
+    }
     final data = await _api.syncAttendance(payload);
     await _attendance.applySyncResults(data);
-    final records = data['records'] as List? ?? const [];
-    return records.where((item) => (item as Map)['status'] == 'synced').length;
+    return [
+      data['sessions'] as List? ?? const [],
+      data['records'] as List? ?? const [],
+      data['mutations'] as List? ?? const [],
+    ].fold<int>(
+      0,
+      (count, results) =>
+          count +
+          results.where((item) => (item as Map)['status'] == 'synced').length,
+    );
   }
 }
