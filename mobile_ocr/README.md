@@ -8,10 +8,10 @@ Pastikan backend berjalan dan alamat API dapat dijangkau dari perangkat. Dari fo
 
 ```powershell
 flutter pub get
-flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080/api --dart-define=API_KEY=dev-ktm-scanner-key
+flutter run --dart-define=API_BASE_URL=http://10.121.194.26:8080/api --dart-define=API_KEY=dev-ktm-scanner-key
 ```
 
-Untuk HP fisik, ganti `10.0.2.2` dengan alamat IPv4 komputer pada jaringan yang sama. Konfigurasi API key harus sama dengan `API_KEY` pada `.env` backend.
+Alamat di atas adalah IPv4 komputer saat ini. Jika jaringan berubah, ganti alamat tersebut dengan IPv4 terbaru komputer; HP dan komputer harus berada di jaringan yang sama. Konfigurasi API key harus sama dengan `API_KEY` pada `.env` backend.
 
 ## Alur penggunaan
 

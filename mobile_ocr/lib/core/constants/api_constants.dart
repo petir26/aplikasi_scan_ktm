@@ -1,9 +1,9 @@
 class ApiConstants {
-  // Android emulator host address. For a physical phone, pass the computer's
-  // LAN address with --dart-define=API_BASE_URL=http://<HOST_IP>:8080/api.
+  // LAN address of this development computer for a physical Android phone.
+  // Update this value when the computer changes Wi-Fi networks.
   static const baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8080/api',
+    defaultValue: 'http://10.121.194.26:8080/api',
   );
   static const apiKey = String.fromEnvironment(
     'API_KEY',

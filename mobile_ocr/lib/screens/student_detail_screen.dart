@@ -84,8 +84,10 @@ class _StudentDetailScreenState extends State<StudentDetailScreen> {
                           color: _iosSecondaryLabel,
                         ),
                         const SizedBox(height: 12),
-                        const Text(
-                          'Data mahasiswa belum dapat dimuat. Periksa koneksi ke server lalu coba lagi.',
+                        Text(
+                          snapshot.error is ApiException
+                              ? (snapshot.error as ApiException).message
+                              : 'Data mahasiswa belum dapat dimuat. Periksa koneksi ke server lalu coba lagi.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 15,
