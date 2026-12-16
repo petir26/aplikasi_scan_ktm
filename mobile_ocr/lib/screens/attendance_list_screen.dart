@@ -1,11 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
-import '../core/utils/nim_parser.dart';
 import '../models/attendance_record_model.dart';
 import '../models/presensi_session_model.dart';
 import '../repositories/attendance_repository.dart';
-import '../services/attendance_sync_service.dart';
 import 'student_detail_screen.dart';
 
 class AttendanceListScreen extends StatefulWidget {
@@ -17,10 +14,8 @@ class AttendanceListScreen extends StatefulWidget {
 
 class _AttendanceListScreenState extends State<AttendanceListScreen> {
   final _attendance = AttendanceRepository();
-  final _syncService = AttendanceSyncService();
   List<AttendanceRecord> _records = [];
-  bool _loading = true, _syncing = false;
-  int _pendingChanges = 0;
+  bool _loading = true;
   String? _error;
 
   @override
@@ -32,13 +27,9 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
   Future<void> _load() async {
     try {
       final records = await _attendance.getRecords(widget.session.localId);
-      final pendingChanges = await _attendance.pendingMutationCount(
-        sessionId: widget.session.localId,
-      );
       if (!mounted) return;
       setState(() {
         _records = records;
-        _pendingChanges = pendingChanges;
         _error = null;
         _loading = false;
       });
@@ -51,66 +42,13 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
     }
   }
 
-  Future<void> _handleSync() async {
-    setState(() {
-      _syncing = true;
-      _error = null;
-    });
-    try {
-      final syncedItems = await _syncService.syncPending();
-      await _load();
-      if (!mounted) return;
-      final message = _pendingChanges > 0
-          ? 'Beberapa perubahan belum tersinkron. Periksa data dan coba lagi.'
-          : syncedItems > 0
-          ? 'Sinkronisasi selesai.'
-          : 'Tidak ada perubahan untuk disinkronkan.';
-      if (_pendingChanges == 0) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(
-          () => _error = 'Sinkronisasi belum berhasil. Periksa koneksi ke server dan coba lagi.',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => _syncing = false);
-    }
-  }
-
-  Future<void> _editRecord(AttendanceRecord record) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _AttendanceEditDialog(
-        record: record,
-        onSave: (nim, scannedAt) async {
-          try {
-            await _attendance.updateAttendanceRecord(
-              localId: record.localId,
-              nim: nim,
-              scannedAt: scannedAt,
-            );
-            await _load();
-            return null;
-          } on DuplicateAttendanceException {
-            return 'NIM sudah tercatat pada sesi ini. Gunakan NIM lain.';
-          } catch (_) {
-            return 'Perubahan tidak dapat disimpan. Coba lagi.';
-          }
-        },
-      ),
-    );
-  }
-
   Future<void> _deleteRecord(AttendanceRecord record) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Hapus catatan kehadiran?'),
         content: Text(
-          'Catatan NIM ${record.nim} akan dihapus. Jika sudah tersinkron, penghapusan dikirim ke server saat sinkronisasi berikutnya.',
+          'Catatan NIM ${record.nim} akan dihapus dari daftar hadir.',
         ),
         actions: [
           TextButton(
@@ -126,20 +64,11 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      final needsServerDelete = await _attendance.deleteAttendanceRecord(
-        record.localId,
-      );
+      await _attendance.deleteAttendanceRecord(record.localId);
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            needsServerDelete
-                ? 'Catatan dihapus. Perubahan menunggu sinkronisasi.'
-                : 'Catatan dihapus.',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Catatan dihapus.')));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -204,23 +133,7 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Daftar hadir'),
-      actions: [
-        IconButton(
-          tooltip: 'Sinkronkan catatan',
-          onPressed: _syncing ? null : _handleSync,
-          icon: _syncing
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.sync),
-        ),
-        const SizedBox(width: 8),
-      ],
-    ),
+    appBar: AppBar(title: const Text('Daftar hadir')),
     body: SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -242,15 +155,6 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
                   ),
                 ),
-                if (_pendingChanges > 0) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    '$_pendingChanges perubahan menunggu sinkronisasi.',
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ],
                 if (_error != null) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -325,7 +229,6 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
               children: [
                 Text(_sourceLabel(record.source)),
                 Text(_verificationLabel(record)),
-                Text(_syncStatusLabel(record.syncStatus)),
               ],
             ),
             Align(
@@ -344,33 +247,13 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
                 ),
               ),
             ),
-            if (record.syncStatus == 'rejected' && record.errorMessage != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  record.errorMessage!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ),
           ],
         ),
       ),
-      trailing: PopupMenuButton<_RecordAction>(
-        tooltip: 'Kelola catatan',
-        onSelected: (action) => switch (action) {
-          _RecordAction.edit => _editRecord(record),
-          _RecordAction.delete => _deleteRecord(record),
-        },
-        itemBuilder: (_) => const [
-          PopupMenuItem(
-            value: _RecordAction.edit,
-            child: Text('Ubah NIM / waktu'),
-          ),
-          PopupMenuItem(
-            value: _RecordAction.delete,
-            child: Text('Hapus catatan'),
-          ),
-        ],
+      trailing: IconButton(
+        tooltip: 'Hapus catatan',
+        onPressed: () => _deleteRecord(record),
+        icon: const Icon(Icons.delete_outline),
       ),
     );
   }
@@ -384,155 +267,6 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
     if (verifiedAt == null) return 'Hadir terverifikasi dosen';
     return 'Diverifikasi ${_formatTime(DateTime.parse(verifiedAt).toLocal())}';
   }
-
-  String _syncStatusLabel(String status) => switch (status) {
-    'synced' => 'Tersinkron',
-    'rejected' => 'Ditolak',
-    'pending_update' => 'Perubahan lokal',
-    _ => 'Belum tersinkron',
-  };
-
-  String _formatTime(DateTime value) =>
-      '${value.day.toString().padLeft(2, '0')}/'
-      '${value.month.toString().padLeft(2, '0')}/'
-      '${value.year} · ${value.hour.toString().padLeft(2, '0')}:'
-      '${value.minute.toString().padLeft(2, '0')}';
-}
-
-enum _RecordAction { edit, delete }
-
-class _AttendanceEditDialog extends StatefulWidget {
-  const _AttendanceEditDialog({required this.record, required this.onSave});
-  final AttendanceRecord record;
-  final Future<String?> Function(String nim, DateTime scannedAt) onSave;
-
-  @override
-  State<_AttendanceEditDialog> createState() => _AttendanceEditDialogState();
-}
-
-class _AttendanceEditDialogState extends State<_AttendanceEditDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nimController;
-  late DateTime _scannedAt;
-  bool _saving = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _nimController = TextEditingController(text: widget.record.nim);
-    _scannedAt = DateTime.parse(widget.record.scannedAt).toLocal();
-  }
-
-  @override
-  void dispose() {
-    _nimController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _chooseDateTime() async {
-    final now = DateTime.now();
-    final date = await showDatePicker(
-      context: context,
-      initialDate: _scannedAt,
-      firstDate: DateTime(2000),
-      lastDate: now.isAfter(_scannedAt) ? now : _scannedAt,
-    );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_scannedAt),
-    );
-    if (time == null || !mounted) return;
-    setState(() {
-      _scannedAt = DateTime(
-        date.year,
-        date.month,
-        date.day,
-        time.hour,
-        time.minute,
-      );
-      _error = null;
-    });
-  }
-
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    final error = await widget.onSave(_nimController.text, _scannedAt);
-    if (!mounted) return;
-    if (error != null) {
-      setState(() {
-        _error = error;
-        _saving = false;
-      });
-      return;
-    }
-    Navigator.pop(context);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: const Text('Ubah catatan hadir'),
-    content: Form(
-      key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextFormField(
-            controller: _nimController,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            maxLength: 15,
-            textInputAction: TextInputAction.done,
-            validator: (value) => NimParser.isValid(value ?? '')
-                ? null
-                : 'NIM harus berupa 8–15 digit angka.',
-            decoration: const InputDecoration(
-              labelText: 'NIM',
-              counterText: '',
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text('Waktu scan', style: Theme.of(context).textTheme.labelLarge),
-          TextButton.icon(
-            onPressed: _saving ? null : _chooseDateTime,
-            icon: const Icon(Icons.schedule),
-            label: Text(_formatTime(_scannedAt)),
-          ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: _saving ? null : () => Navigator.pop(context),
-        child: const Text('Batal'),
-      ),
-      FilledButton(
-        onPressed: _saving ? null : _submit,
-        child: _saving
-            ? const SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Text('Simpan'),
-      ),
-    ],
-  );
 
   String _formatTime(DateTime value) =>
       '${value.day.toString().padLeft(2, '0')}/'

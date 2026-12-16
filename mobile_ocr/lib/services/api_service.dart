@@ -13,6 +13,9 @@ class ApiException implements Exception {
 }
 
 class ApiService {
+  ApiService({http.Client? client}) : _client = client ?? http.Client();
+
+  final http.Client _client;
   static const _timeout = Duration(seconds: 12);
   Map<String, String> get _headers => {
     'X-API-KEY': ApiConstants.apiKey,
@@ -22,7 +25,7 @@ class ApiService {
 
   Future<List<Mahasiswa>> fetchMahasiswa() async {
     try {
-      final response = await http
+      final response = await _client
           .get(
             Uri.parse('${ApiConstants.baseUrl}/mahasiswa'),
             headers: _headers,
@@ -41,14 +44,14 @@ class ApiService {
       rethrow;
     } on Exception {
       throw const ApiException(
-        'Tidak dapat mengunduh data mahasiswa. Scan offline tetap dapat digunakan.',
+        'Data mahasiswa tidak dapat diunduh. Periksa koneksi ke server.',
       );
     }
   }
 
   Future<Mahasiswa> fetchMahasiswaDetail(String nim) async {
     try {
-      final response = await http
+      final response = await _client
           .get(
             Uri.parse('${ApiConstants.baseUrl}/mahasiswa/$nim'),
             headers: _headers,
@@ -67,7 +70,7 @@ class ApiService {
       rethrow;
     } on Exception {
       throw const ApiException(
-        'Profil mahasiswa tidak dapat dimuat. Periksa koneksi dan coba lagi.',
+        'NIM belum dapat diverifikasi. Periksa koneksi ke server lalu coba lagi.',
       );
     }
   }
@@ -76,7 +79,7 @@ class ApiService {
     Map<String, dynamic> payload,
   ) async {
     try {
-      final response = await http
+      final response = await _client
           .post(
             Uri.parse('${ApiConstants.baseUrl}/presensi/sinkronisasi'),
             headers: _headers,

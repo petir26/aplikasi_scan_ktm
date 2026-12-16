@@ -1,17 +1,17 @@
 # Product Requirements Document (PRD)
 
-**Nama Proyek:** Presensi Kuliah Offline via Barcode KTM  
-**Platform:** Flutter (Android/iOS), CodeIgniter 4 REST API, MySQL  
-**Versi:** 2.2
+**Nama Proyek:** Presensi Kuliah dengan Barcode KTM
+**Platform:** Flutter Android, CodeIgniter 4 REST API, MySQL
+**Versi:** 2.3
 **Status:** Prototipe untuk diuji dan didemonstrasikan
 
 ---
 
 ## 1. Ringkasan
 
-Aplikasi digunakan dosen untuk membuat sesi presensi perkuliahan dan mencatat mahasiswa yang hadir dengan memindai barcode pada KTM. Isi barcode adalah NIM. Pemindaian dan penyimpanan presensi harus tetap berfungsi tanpa koneksi internet.
+Aplikasi digunakan dosen untuk membuat sesi presensi perkuliahan dan mencatat mahasiswa yang hadir dengan memindai barcode pada KTM. Isi barcode adalah NIM. Sebelum catatan kehadiran dibuat, aplikasi memeriksa format NIM lalu memastikan NIM terdaftar di database server.
 
-Data sesi dan hasil scan disimpan terlebih dahulu pada database lokal di ponsel. Saat jaringan tersedia, data dapat disinkronkan ke API CodeIgniter 4 dan MySQL. Dosen dapat membuka profil mahasiswa dari daftar hadir dan memeriksa status kehadiran secara eksplisit.
+Sesi dan catatan yang lolos pemeriksaan disimpan pada database lokal di ponsel. Data dapat disinkronkan ke API CodeIgniter 4 dan MySQL. Dosen dapat membuka profil mahasiswa dari daftar hadir dan memeriksa status kehadiran secara eksplisit. Pencatatan NIM baru memerlukan koneksi ke API; NIM yang tidak terdaftar atau gagal diverifikasi tidak disimpan.
 
 ## 2. Tujuan dan Batasan
 
@@ -20,8 +20,8 @@ Data sesi dan hasil scan disimpan terlebih dahulu pada database lokal di ponsel.
 - Dosen dapat membuat sesi presensi untuk kuliah yang sedang berlangsung.
 - Dosen dapat memindai barcode KTM untuk membaca NIM tanpa OCR.
 - Setiap mahasiswa yang berhasil dipindai tercatat pada sesi yang aktif.
-- Pencatatan berjalan offline dan tersimpan setelah aplikasi ditutup atau perangkat dimulai ulang.
-- Data dapat disinkronkan ke server ketika koneksi tersedia.
+- Sesi dan catatan yang sudah tersimpan dapat dibuka saat offline dan tetap ada setelah aplikasi ditutup atau perangkat dimulai ulang.
+- NIM baru harus diverifikasi ke database server sebelum dicatat; catatan yang lolos dapat disinkronkan ketika server tersedia.
 
 ### Di luar cakupan prototipe
 
@@ -36,8 +36,8 @@ Data sesi dan hasil scan disimpan terlebih dahulu pada database lokal di ponsel.
 1. Dosen membuka aplikasi dan membuat sesi presensi dengan mengisi nama mata kuliah/kelas. Waktu mulai dibuat otomatis dari perangkat.
 2. Aplikasi menyimpan sesi ke database lokal dan membuka scanner.
 3. Dosen mengarahkan kamera ke barcode KTM mahasiswa.
-4. Aplikasi membaca nilai barcode sebagai teks NIM dan memvalidasi bahwa isinya 8–15 digit.
-5. Aplikasi menyimpan NIM dan waktu scan ke sesi lokal yang aktif. Jika data mahasiswa tersedia di cache, nama mahasiswa turut ditampilkan.
+4. Aplikasi membaca nilai barcode atau input manual sebagai teks NIM dan memvalidasi bahwa isinya 8–15 digit.
+5. Aplikasi meminta profil NIM ke API. Jika NIM ada di tabel mahasiswa, nama dan NIM hasil lookup disimpan ke sesi lokal aktif. Jika tidak ada atau API gagal, catatan tidak dibuat.
 6. Aplikasi menunjukkan jumlah mahasiswa yang sudah tercatat. Scan NIM yang sama pada sesi yang sama tidak membuat catatan kedua.
 7. Dosen mengetuk kartu mahasiswa untuk melihat profil dari database, lalu memilih **Verifikasi kehadiran** setelah memastikan identitas dan kehadirannya.
 8. Status verifikasi dan waktunya disimpan lokal. Perubahan dikirim ke server saat sinkronisasi tersedia.
@@ -45,15 +45,15 @@ Data sesi dan hasil scan disimpan terlebih dahulu pada database lokal di ponsel.
 
 ## 4. Perilaku Offline dan Sinkronisasi
 
-- Pembuatan sesi, pemindaian, validasi format NIM, daftar kehadiran, dan perhitungan jumlah hadir tidak membutuhkan internet.
+- Pembuatan sesi, melihat daftar yang sudah tersimpan, validasi format NIM, dan perhitungan jumlah hadir tidak membutuhkan internet. Pencatatan NIM baru memerlukan API untuk memeriksa keanggotaan.
 - Sesi dan scan disimpan pada database lokal SQLite menggunakan transaksi agar tidak hilang ketika aplikasi ditutup.
 - Setiap catatan lokal memiliki ID unik, waktu scan, dan status sinkronisasi (`pending`, `synced`, atau `rejected`).
 - Setiap catatan juga memiliki status verifikasi dosen (`belum diverifikasi` atau `terverifikasi`) dan waktu verifikasi. Status ini tetap dapat diperbarui offline dan disinkronkan kemudian.
-- Sebelum kelas, data master mahasiswa dapat diunduh ke cache lokal saat jaringan tersedia. Cache digunakan untuk menampilkan nama setelah scan.
-- Jika NIM belum ada di cache, aplikasi tetap menyimpan NIM sebagai kehadiran lokal dan menandainya belum diverifikasi. Data tidak dibuang karena koneksi atau lookup gagal.
-- Saat online, aplikasi mengirim sesi dan catatan yang masih `pending` ke API. Sinkronisasi dapat dimulai dari tombol **Sinkronkan**; pemicu otomatis saat koneksi pulih dapat ditambahkan setelah prototipe.
-- API memproses setiap catatan secara idempoten berdasarkan ID unik lokal agar pengiriman ulang tidak membuat kehadiran ganda.
-- Server mengembalikan hasil per catatan. Data yang diterima menjadi `synced`; NIM yang tidak terdaftar ditandai `rejected` dengan pesan alasan dan tetap tersimpan di perangkat untuk ditinjau.
+- Data master mahasiswa dapat diunduh ke cache lokal untuk membantu tampilan, tetapi cache tidak dijadikan bukti bahwa NIM masih terdaftar. Endpoint detail server menjadi pemeriksaan sebelum pencatatan.
+- Jika NIM tidak terdaftar, aplikasi menolak pencatatan. Jika koneksi/API gagal, aplikasi juga menolak pencatatan dan meminta pengguna mencoba kembali setelah koneksi pulih.
+- Saat beranda dibuka atau pengguna kembali dari layar scan, aplikasi mencoba mengirim sesi dan catatan `pending` ke API tanpa tombol sinkronisasi manual. Jika server belum tersedia, perubahan tetap tersimpan lokal dan dicoba lagi pada pemicu berikutnya.
+- API memproses setiap catatan secara idempoten berdasarkan ID unik lokal agar pengiriman ulang tidak membuat kehadiran ganda, serta memvalidasi ulang NIM saat sinkronisasi.
+- Server mengembalikan hasil per catatan. Status hasil disimpan lokal untuk menjaga antrean dan penanganan data; beranda dan daftar hadir tidak menampilkan kontrol atau status sinkronisasi.
 - Waktu scan disimpan sebagai timestamp ISO 8601 UTC; tampilan lokal mengikuti zona waktu perangkat.
 
 ## 5. Aturan Bisnis
@@ -64,7 +64,8 @@ Data sesi dan hasil scan disimpan terlebih dahulu pada database lokal di ponsel.
 - NIM unik untuk satu sesi: scan ulang menampilkan pesan **Sudah tercatat**, tanpa menambah jumlah hadir.
 - NIM boleh hadir pada sesi kuliah yang berbeda.
 - Barcode dengan isi kosong, bukan angka, atau di luar panjang yang ditentukan menampilkan pesan sederhana dan tidak disimpan sebagai kehadiran.
-- Kegagalan jaringan/API tidak membatalkan scan lokal dan tidak menghalangi sesi offline.
+- Kegagalan jaringan/API mencegah pencatatan NIM baru karena NIM belum dapat diverifikasi; aplikasi tidak menyimpan catatan yang belum diketahui validitasnya.
+- NIM dan waktu scan menjadi data tetap pada catatan; koreksi dilakukan dengan menghapus catatan yang keliru lalu mencatat ulang setelah verifikasi.
 - Sesi yang sudah diakhiri tetap dapat dilihat; pemindaian baru hanya diperbolehkan pada sesi aktif.
 
 ## 6. UI Prototipe Sederhana
@@ -73,8 +74,8 @@ Data sesi dan hasil scan disimpan terlebih dahulu pada database lokal di ponsel.
 
 - Input nama mata kuliah atau kelas.
 - Tombol **Buat Presensi**.
-- Daftar sesi sebelumnya dengan waktu dan status sinkronisasi.
-- Tombol untuk melanjutkan atau melihat sesi.
+- Daftar sesi sebelumnya dengan waktu dan status aktif/selesai.
+- Menu titik tiga pada sesi aktif menyediakan **Akhiri presensi**, **Ubah nama**, dan **Hapus sesi**. Sesi selesai tetap dapat dibuka untuk melihat daftar hadir.
 
 ### B. Scanner
 
@@ -82,15 +83,14 @@ Data sesi dan hasil scan disimpan terlebih dahulu pada database lokal di ponsel.
 - Tombol flash.
 - Nama sesi aktif dan angka **Hadir: n**.
 - Pesan hasil scan: NIM/nama, **Berhasil dicatat**, atau **Sudah tercatat**.
-- Tombol **Lihat Daftar Hadir** dan **Akhiri Presensi**.
+- Tombol **Lihat Daftar Hadir**. Sesi diakhiri dari menu titik tiga pada sesi aktif di beranda.
 
 ### C. Daftar Hadir
 
 - Daftar nama jika tersedia, NIM sebagai identitas utama, serta waktu scan.
 - Mengetuk kartu membuka detail mahasiswa dari database: NIM, nama, prodi, fakultas, angkatan, status, tempat lahir, dan tanggal lahir jika tersedia.
-- Tombol **Verifikasi kehadiran** tersedia pada setiap catatan. Dosen dapat mengonfirmasi atau membatalkan konfirmasi; daftar menampilkan status serta waktu verifikasi.
-- Status sinkronisasi dan alasan penolakan server.
-- Tombol **Sinkronkan**.
+- Tombol **Verifikasi kehadiran** tetap tersedia pada setiap catatan. Dosen dapat mengonfirmasi atau membatalkan konfirmasi; daftar menampilkan status serta waktu verifikasi.
+- Catatan dapat dihapus; NIM dan waktu scan tidak dapat diubah dari daftar.
 
 UI menggunakan komponen standar Flutter, tanpa desain final. Profil mahasiswa bukan tujuan utama scan; hasil utama yang dikonfirmasi adalah catatan kehadiran di sesi aktif.
 
@@ -102,7 +102,7 @@ UI menggunakan komponen standar Flutter, tanpa desain final. Profil mahasiswa bu
 - `sqflite` atau SQLite sejenis: penyimpanan sesi, cache mahasiswa, dan catatan kehadiran secara lokal.
 - `connectivity_plus` (opsional pada prototipe): mendeteksi ketersediaan jaringan untuk menawarkan sinkronisasi.
 - `http`: komunikasi dengan REST API ketika online.
-- Scanner menyerahkan NIM valid ke repository lokal. UI tidak menunggu API untuk menyimpan scan.
+- Scanner menyerahkan NIM valid ke repository. Repository memeriksa NIM melalui API sebelum menyimpan catatan ke SQLite.
 
 Struktur yang disarankan:
 
@@ -130,14 +130,14 @@ lib/
 
 ### Backend CodeIgniter 4 (`api_ocr_scan_ci4/`)
 
-- REST API untuk menyediakan/sinkronisasi data master mahasiswa dan menerima presensi offline.
+- REST API untuk menyediakan data master, memverifikasi NIM baru, dan menerima sesi/presensi tersinkron.
 - Validasi payload, autentikasi API key, dan respons hasil sinkronisasi per catatan.
-- Endpoint online tidak menjadi prasyarat untuk mencatat kehadiran saat kelas.
+- Endpoint detail mahasiswa menjadi prasyarat untuk mencatat kehadiran baru; API sinkronisasi tetap menangani pengiriman sesi dan perubahan.
 
 ### Database
 
 - MySQL menyimpan master `mahasiswa`, sesi presensi tersinkron, dan catatan kehadiran di server.
-- SQLite di ponsel menyimpan sesi dan scan yang menjadi sumber data saat offline.
+- SQLite di ponsel menyimpan sesi, catatan yang sudah lolos verifikasi, dan perubahan yang menunggu sinkronisasi.
 
 ## 8. Model Data Minimum
 
@@ -176,7 +176,7 @@ Buat constraint unik pada pasangan `(session_local_id, nim)` agar satu mahasiswa
 
 `GET /mahasiswa?updated_since=<ISO-8601-UTC>`
 
-Respons memuat daftar data mahasiswa yang baru atau berubah sejak timestamp tersebut. Untuk unduhan awal, `updated_since` boleh tidak dikirim. Endpoint detail `GET /mahasiswa/{nim}` dapat dipertahankan untuk pemeriksaan online, tetapi tidak dipakai sebagai syarat pencatatan scan offline.
+Respons memuat daftar data mahasiswa yang baru atau berubah sejak timestamp tersebut. Untuk unduhan awal, `updated_since` boleh tidak dikirim. Sebelum membuat catatan, aplikasi memanggil `GET /mahasiswa/{nim}`; respons 200 berarti mahasiswa ditemukan, sedangkan 404 atau kegagalan koneksi berarti catatan tidak dibuat.
 
 ### B. Sinkronkan sesi dan kehadiran lokal
 
@@ -223,12 +223,12 @@ Setiap catatan dapat menyertakan `is_verified` dan `verified_at`; server menyimp
 |---|---|---|---|
 | FR-01 | Buat sesi kuliah | Sesi baru dapat dibuat tanpa internet dan langsung menjadi sesi aktif. | Must-have |
 | FR-02 | Scan barcode KTM | Barcode berisi NIM digit dibaca melalui kamera; tidak ada OCR. | Must-have |
-| FR-03 | Catat hadir lokal | NIM dan waktu scan tersimpan lokal sebelum API dipanggil. | Must-have |
+| FR-03 | Catat hadir lokal | NIM harus lolos validasi format dan ditemukan oleh `GET /mahasiswa/{nim}` sebelum NIM, nama, dan waktu scan disimpan lokal. | Must-have |
 | FR-04 | Cegah duplikat | Scan NIM sama dua kali pada sesi yang sama hanya membuat satu catatan. | Must-have |
 | FR-05 | Tampilkan progres | Jumlah hadir dan daftar scan berubah segera setelah scan berhasil. | Must-have |
-| FR-06 | Tetap bekerja offline | Mode pesawat aktif tidak menghalangi pembuatan sesi atau pencatatan scan. Data tetap ada setelah aplikasi dimulai ulang. | Must-have |
-| FR-07 | Cache nama mahasiswa | Nama ditampilkan dari cache jika tersedia; NIM tetap dicatat bila nama belum tersedia. | Should-have |
-| FR-08 | Sinkronisasi tertunda | Tombol sinkronisasi mengirim catatan pending ketika jaringan tersedia dan memperbarui status per catatan. | Must-have |
+| FR-06 | Data lokal offline | Sesi dan catatan tersimpan dapat dilihat saat offline; NIM baru tidak dapat dicatat tanpa verifikasi API. | Must-have |
+| FR-07 | Nama mahasiswa terverifikasi | Nama dicatat dari hasil lookup API yang memastikan NIM ada pada database master. | Must-have |
+| FR-08 | Sinkronisasi tertunda | Aplikasi mencoba mengirim catatan pending otomatis saat beranda dibuka atau saat kembali dari layar scan; jika gagal, data lokal dipertahankan. | Must-have |
 | FR-09 | Input manual cadangan | Dosen dapat mengetik NIM jika barcode rusak/tidak terbaca. Catatan manual mengikuti validasi dan aturan duplikat yang sama. | Should-have |
 | FR-10 | Sederhanakan UI | Tiga layar utama cukup untuk membuat sesi, scan, dan melihat daftar hadir. Detail visual final ditunda. | Must-have |
 | FR-11 | Lihat detail mahasiswa | Ketukan pada kartu hadir membuka data profil yang cocok dengan NIM dari database server. | Must-have |
@@ -240,8 +240,10 @@ Setiap catatan dapat menyertakan `is_verified` dan `verified_at`; server menyimp
 - Barcode tidak berisi NIM valid: tampilkan pesan singkat, lanjutkan scanner.
 - Scan duplikat: beri informasi tanpa menambah jumlah hadir.
 - SQLite gagal menyimpan: tampilkan error dan jangan mengklaim scan berhasil.
-- API tidak tersedia: pertahankan status lokal `pending`; tampilkan **Belum tersinkron**, bukan kegagalan scan.
-- NIM ditolak server: pertahankan catatan lokal dengan status `rejected` dan alasan agar dapat ditinjau dosen.
+- API tidak tersedia saat pencatatan: jangan buat catatan lokal; beri pesan bahwa NIM belum dapat diverifikasi dan izinkan mencoba lagi.
+- NIM tidak ditemukan: jangan buat catatan lokal; tampilkan pesan dari server.
+- API tidak tersedia saat sinkronisasi: pertahankan antrean lokal dengan status `pending`; coba lagi saat beranda dibuka atau saat kembali dari scan.
+- Server menolak catatan saat sinkronisasi: simpan status `rejected` dan pesan server pada data lokal.
 - Detail mahasiswa gagal dimuat: tampilkan pesan dan pilihan coba lagi; catatan kehadiran lokal tetap tersedia.
 
 ## 12. Pengujian sebelum demonstrasi
@@ -252,11 +254,11 @@ Catat hasil uji pada perangkat dan database yang dipakai untuk presentasi. Janga
 |---|---|---|
 | Barcode | Scan KTM dengan NIM valid, lalu scan NIM yang sama lagi. | Catatan pertama tersimpan; scan kedua tidak membuat duplikat. |
 | Validasi | Scan atau masukkan nilai kosong, huruf, atau NIM di luar 8–15 digit. | Catatan tidak dibuat dan pesan menjelaskan format yang diterima. |
-| Offline | Putus jaringan, buat sesi dan catat NIM. Tutup lalu buka aplikasi. | Data tetap terlihat di daftar hadir dan berstatus belum tersinkron. |
+| Offline | Putus jaringan, buat sesi, lalu coba catat NIM baru. | Sesi tetap tersimpan; scan ditolak karena API tidak dapat memverifikasi NIM. |
 | Profil | Buka detail mahasiswa yang ada dan yang tidak ada di server. | Profil cocok dengan NIM, atau muncul pesan dan tombol coba lagi. |
-| Verifikasi | Tandai hadir, sinkronkan, lalu baca data presensi server. | Status dan waktu verifikasi tersimpan pada catatan yang sama. |
-| CRUD | Ubah sesi/catatan, hapus catatan/sesi, lalu sinkronkan. | Perubahan lokal diterapkan ke server dan antrean selesai. |
-| Kesalahan API | Matikan server saat sinkronisasi, lalu nyalakan kembali dan ulangi. | Data lokal tidak hilang dan dapat dicoba sinkronkan kembali. |
+| Verifikasi | Tandai hadir lalu kembali ke beranda saat server tersedia. | Status dan waktu verifikasi tersimpan pada catatan yang sama di server. |
+| CRUD | Ubah nama sesi, hapus catatan/sesi, lalu kembali ke beranda saat server tersedia. | Perubahan lokal diterapkan ke server; NIM dan waktu scan tidak bisa diedit. |
+| Kesalahan API | Matikan server saat sinkronisasi otomatis berjalan, lalu buka kembali beranda setelah server dinyalakan. | Data lokal tidak hilang dan dicoba kirim kembali. |
 
 ## 13. Batasan prototipe
 

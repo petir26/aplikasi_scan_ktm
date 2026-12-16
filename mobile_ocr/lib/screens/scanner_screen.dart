@@ -4,6 +4,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../core/utils/nim_parser.dart';
 import '../models/presensi_session_model.dart';
 import '../repositories/attendance_repository.dart';
+import '../services/api_service.dart';
 import 'attendance_list_screen.dart';
 import 'manual_nim_screen.dart';
 
@@ -120,6 +121,13 @@ class _ScannerScreenState extends State<ScannerScreen> {
           ),
         );
       }
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _message = error.message;
+          _messageColor = Colors.redAccent;
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -191,42 +199,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
     );
     if (mounted && widget.session.isActive) await _scanner.start();
     await _loadCount();
-  }
-
-  Future<void> _endSession() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Akhiri presensi?'),
-        content: Text(
-          'Sesi “${widget.session.namaKelas}” akan ditutup. Pemindaian baru tidak dapat ditambahkan setelah ini.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Lanjut scan'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Akhiri sesi'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    try {
-      await _attendance.endSession(widget.session.localId);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Sesi tidak dapat diakhiri. Coba lagi.'),
-          ),
-        );
-      }
-      return;
-    }
-    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -338,17 +310,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
                       ),
                     ),
                   ],
-                ),
-                Align(
-                  alignment: Alignment.center,
-                  child: TextButton.icon(
-                    onPressed: _endSession,
-                    icon: const Icon(Icons.stop_circle_outlined),
-                    label: const Text('Akhiri presensi'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
                 ),
               ],
             ),
