@@ -46,6 +46,32 @@ class ApiService {
     }
   }
 
+  Future<Mahasiswa> verifyMahasiswa(String nim) async {
+    try {
+      final response = await http
+          .get(
+            Uri.parse('${ApiConstants.baseUrl}/mahasiswa/$nim'),
+            headers: _headers,
+          )
+          .timeout(_timeout);
+      final body = jsonDecode(response.body) as Map<String, dynamic>;
+      if (response.statusCode != 200 ||
+          body['status'] != true ||
+          body['data'] is! Map<String, dynamic>) {
+        throw ApiException(
+          body['message']?.toString() ?? 'NIM tidak terdaftar dalam database.',
+        );
+      }
+      return Mahasiswa.fromJson(body['data'] as Map<String, dynamic>);
+    } on ApiException {
+      rethrow;
+    } on Exception {
+      throw const ApiException(
+        'Tidak dapat memverifikasi NIM ke server. Pastikan API dan jaringan aktif.',
+      );
+    }
+  }
+
   Future<Map<String, dynamic>> syncAttendance(
     Map<String, dynamic> payload,
   ) async {
