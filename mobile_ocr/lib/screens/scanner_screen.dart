@@ -1,3 +1,6 @@
+import 'dart:ui';
+
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
@@ -7,8 +10,9 @@ import '../repositories/attendance_repository.dart';
 import 'attendance_list_screen.dart';
 import 'manual_nim_screen.dart';
 
-const _scannerBackground = Color(0xFF17201E);
-const _scannerAccent = Color(0xFF79B6AA);
+const _iosAccent = Color(0xFF007AFF);
+const _iosSeparator = Color(0xFFC6C6C8);
+const _iosDestructive = Color(0xFFFF3B30);
 
 class ScannerScreen extends StatefulWidget {
   const ScannerScreen({super.key, required this.session});
@@ -25,7 +29,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
   bool _busy = false, _torchOn = false;
   int _count = 0;
   String? _message;
-  Color _messageColor = Colors.white;
+  Color _messageColor = const Color(0xFF3C3C43);
 
   @override
   void initState() {
@@ -41,7 +45,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       if (mounted) {
         setState(() {
           _message = 'Jumlah hadir belum dapat dimuat.';
-          _messageColor = Colors.orangeAccent;
+          _messageColor = const Color(0xFFFF9500);
         });
       }
     }
@@ -55,7 +59,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       if (!NimParser.isValid(nim)) {
         setState(() {
           _message = 'Barcode bukan NIM 8–15 digit.';
-          _messageColor = Colors.orangeAccent;
+          _messageColor = const Color(0xFFFF9500);
         });
         return;
       }
@@ -85,7 +89,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       if (result.isDuplicate) {
         setState(() {
           _message = 'NIM $nim sudah tercatat pada sesi ini.';
-          _messageColor = Colors.amberAccent;
+          _messageColor = const Color(0xFFFF9500);
         });
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('NIM $nim sudah tercatat.')));
@@ -93,28 +97,37 @@ class _ScannerScreenState extends State<ScannerScreen> {
         setState(() {
           _count++;
           _message = 'Kehadiran dicatat · NIM $nim';
-          _messageColor = _scannerAccent;
+          _messageColor = _iosAccent;
         });
         if (!scannerStopped) await _scanner.stop();
         shouldResumeScanner = true;
         if (!mounted) return;
-        await showDialog<void>(
+        await showCupertinoDialog<void>(
           context: context,
           barrierDismissible: false,
-          builder: (dialogContext) => AlertDialog(
-            icon: const Icon(
-              Icons.check_circle,
-              color: _scannerAccent,
-              size: 48,
+          builder: (dialogContext) => CupertinoAlertDialog(
+            title: const Column(
+              children: [
+                Icon(
+                  CupertinoIcons.checkmark_circle_fill,
+                  color: _iosAccent,
+                  size: 40,
+                ),
+                SizedBox(height: 8),
+                Text('NIM Berhasil Dicatat'),
+              ],
             ),
-            title: const Text('NIM berhasil dicatat'),
-            content: Text(
-              'NIM $nim tercatat pada presensi ${widget.session.namaKelas}.',
+            content: Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'NIM $nim tercatat pada presensi ${widget.session.namaKelas}.',
+              ),
             ),
             actions: [
-              FilledButton(
+              CupertinoDialogAction(
+                isDefaultAction: true,
                 onPressed: () => Navigator.of(dialogContext).pop(),
-                child: const Text('Lanjut scan'),
+                child: const Text('Lanjut Scan'),
               ),
             ],
           ),
@@ -124,7 +137,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       if (mounted) {
         setState(() {
           _message = 'Kehadiran tidak dapat dicatat. Coba lagi.';
-          _messageColor = Colors.redAccent;
+          _messageColor = _iosDestructive;
         });
       }
     } finally {
@@ -150,7 +163,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       scannerStopped = true;
       if (!mounted) return;
       final nim = await Navigator.of(context).push<String>(
-        MaterialPageRoute(builder: (_) => const ManualNimScreen()),
+        CupertinoPageRoute(builder: (_) => const ManualNimScreen()),
       );
       if (nim != null && mounted) {
         await _recordNim(
@@ -164,7 +177,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
       if (mounted) {
         setState(() {
           _message = 'Input NIM tidak dapat dibuka. Coba lagi.';
-          _messageColor = Colors.redAccent;
+          _messageColor = _iosDestructive;
         });
       }
     } finally {
@@ -185,7 +198,7 @@ class _ScannerScreenState extends State<ScannerScreen> {
     await _scanner.stop();
     if (!mounted) return;
     await Navigator.of(context).push(
-      MaterialPageRoute(
+      CupertinoPageRoute(
         builder: (_) => AttendanceListScreen(session: widget.session),
       ),
     );
@@ -194,21 +207,26 @@ class _ScannerScreenState extends State<ScannerScreen> {
   }
 
   Future<void> _endSession() async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showCupertinoDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Akhiri presensi?'),
-        content: Text(
-          'Sesi “${widget.session.namaKelas}” akan ditutup. Pemindaian baru tidak dapat ditambahkan setelah ini.',
+      builder: (dialogContext) => CupertinoAlertDialog(
+        title: const Text('Akhiri Presensi?'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'Sesi “${widget.session.namaKelas}” akan ditutup. Pemindaian baru tidak dapat ditambahkan setelah ini.',
+          ),
         ),
         actions: [
-          TextButton(
+          CupertinoDialogAction(
+            isDefaultAction: true,
             onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Lanjut scan'),
+            child: const Text('Lanjut Scan'),
           ),
-          FilledButton(
+          CupertinoDialogAction(
+            isDestructiveAction: true,
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Akhiri sesi'),
+            child: const Text('Akhiri Sesi'),
           ),
         ],
       ),
@@ -236,175 +254,384 @@ class _ScannerScreenState extends State<ScannerScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    resizeToAvoidBottomInset: false,
-    backgroundColor: _scannerBackground,
-    appBar: AppBar(
-      backgroundColor: _scannerBackground,
-      foregroundColor: Colors.white,
-      title: Text(widget.session.namaKelas),
-      actions: [
-        ValueListenableBuilder<MobileScannerState>(
-          valueListenable: _scanner,
-          builder: (context, state, _) => IconButton(
-            tooltip: 'Flash',
-            onPressed: () async {
-              await _scanner.toggleTorch();
-              setState(() => _torchOn = !_torchOn);
-            },
-            icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
-          ),
-        ),
-      ],
-    ),
-    body: SafeArea(
-      child: Column(
+  Widget build(BuildContext context) {
+    final bottomPadding = MediaQuery.of(context).padding.bottom;
+    return Scaffold(
+      resizeToAvoidBottomInset: false,
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
         children: [
-          Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                MobileScanner(controller: _scanner, onDetect: _onDetect),
-                const _BarcodeOverlay(),
-                Positioned(
-                  left: 18,
-                  right: 18,
-                  top: 18,
-                  child: Center(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: .65),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 10,
-                        ),
-                        child: Text(
-                          '$_count hadir',
-                          style: const TextStyle(
+          MobileScanner(controller: _scanner, onDetect: _onDetect),
+          const _BarcodeOverlay(),
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        CupertinoButton(
+                          padding: const EdgeInsets.all(8),
+                          minimumSize: const Size(38, 38),
+                          onPressed: () => Navigator.of(context).pop(),
+                          child: const Icon(
+                            CupertinoIcons.chevron_back,
                             color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 18,
+                            size: 26,
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            widget.session.namaKelas,
+                            textAlign: TextAlign.center,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                        ValueListenableBuilder<MobileScannerState>(
+                          valueListenable: _scanner,
+                          builder: (context, state, _) => CupertinoButton(
+                            padding: const EdgeInsets.all(8),
+                            minimumSize: const Size(38, 38),
+                            onPressed: () async {
+                              await _scanner.toggleTorch();
+                              setState(() => _torchOn = !_torchOn);
+                            },
+                            child: Icon(
+                              _torchOn
+                                  ? CupertinoIcons.bolt_fill
+                                  : CupertinoIcons.bolt_slash,
+                              color: _torchOn
+                                  ? const Color(0xFFFFD60A)
+                                  : Colors.white,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 7,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(20),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.2),
+                              width: 0.5,
+                            ),
+                          ),
+                          child: Text(
+                            '$_count hadir',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-                Positioned(
-                  left: 18,
-                  right: 18,
-                  bottom: 24,
-                  child: Text(
-                    _message ?? 'Arahkan barcode KTM ke dalam bingkai',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: _message == null ? Colors.white : _messageColor,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            decoration: const BoxDecoration(
-              color: Color(0xFFF7F7F4),
-              borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _busy ? null : _manualInput,
-                        icon: const Icon(Icons.keyboard_alt_outlined),
-                        label: const Text('Input NIM'),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: _openAttendanceList,
-                        icon: const Icon(Icons.people_outline),
-                        label: Text('Daftar ($_count)'),
-                      ),
-                    ),
                   ],
                 ),
-                Align(
-                  alignment: Alignment.center,
-                  child: TextButton.icon(
-                    onPressed: _endSession,
-                    icon: const Icon(Icons.stop_circle_outlined),
-                    label: const Text('Akhiri presensi'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _BarcodeOverlay extends StatelessWidget {
-  const _BarcodeOverlay();
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final width = box.maxWidth * .86, height = box.maxHeight * .24;
-      final rect = Rect.fromCenter(
-        center: Offset(box.maxWidth / 2, box.maxHeight / 2),
-        width: width,
-        height: height,
-      );
-      return Stack(
-        children: [
-          CustomPaint(
-            size: Size(box.maxWidth, box.maxHeight),
-            painter: _OverlayPainter(rect),
-          ),
-          Positioned.fromRect(
-            rect: rect,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border.all(color: _scannerAccent, width: 2),
-                borderRadius: BorderRadius.circular(14),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: ClipRRect(
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(20),
+              ),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                child: Container(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    10,
+                    16,
+                    bottomPadding > 0 ? bottomPadding + 8 : 18,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF2F2F7).withValues(alpha: 0.9),
+                    border: Border(
+                      top: BorderSide(
+                        color: _iosSeparator.withValues(alpha: 0.7),
+                        width: 0.5,
+                      ),
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: _iosSeparator,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Text(
+                        _message ?? 'Arahkan barcode KTM ke dalam bingkai',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: _message == null
+                              ? const Color(0xFF3C3C43)
+                              : _messageColor,
+                          fontSize: 14,
+                          fontWeight: _message == null
+                              ? FontWeight.w400
+                              : FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: SizedBox(
+                              height: 48,
+                              child: CupertinoButton(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(12),
+                                onPressed: _busy ? null : _manualInput,
+                                child: const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(
+                                      CupertinoIcons.keyboard,
+                                      size: 18,
+                                      color: _iosAccent,
+                                    ),
+                                    SizedBox(width: 7),
+                                    Text(
+                                      'Input NIM',
+                                      style: TextStyle(
+                                        color: _iosAccent,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: SizedBox(
+                              height: 48,
+                              child: CupertinoButton(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                color: _iosAccent,
+                                borderRadius: BorderRadius.circular(12),
+                                onPressed: _openAttendanceList,
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    const Icon(
+                                      CupertinoIcons.person_2,
+                                      size: 18,
+                                      color: Colors.white,
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Text(
+                                      'Daftar ($_count)',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      CupertinoButton(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        onPressed: _endSession,
+                        child: const Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              CupertinoIcons.stop_circle,
+                              size: 17,
+                              color: _iosDestructive,
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Akhiri Presensi',
+                              style: TextStyle(
+                                color: _iosDestructive,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _BarcodeOverlay extends StatelessWidget {
+  const _BarcodeOverlay();
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final width = box.maxWidth * 0.84;
+      final height = box.maxHeight * 0.22;
+      final centerY = box.maxHeight * 0.42;
+      final rect = Rect.fromCenter(
+        center: Offset(box.maxWidth / 2, centerY),
+        width: width,
+        height: height,
+      );
+      return CustomPaint(
+        size: Size(box.maxWidth, box.maxHeight),
+        painter: _ViewfinderPainter(rect),
       );
     },
   );
 }
 
-class _OverlayPainter extends CustomPainter {
-  const _OverlayPainter(this.hole);
+class _ViewfinderPainter extends CustomPainter {
+  const _ViewfinderPainter(this.hole);
   final Rect hole;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final paint = Paint()..color = Colors.black.withValues(alpha: .58);
-    final path = Path()
+    const cornerRadius = 16.0;
+    const bracketLength = 24.0;
+
+    final scrimPaint = Paint()..color = Colors.black.withValues(alpha: 0.48);
+    final scrimPath = Path()
       ..addRect(Offset.zero & size)
-      ..addRRect(RRect.fromRectAndRadius(hole, const Radius.circular(14)))
+      ..addRRect(
+        RRect.fromRectAndRadius(hole, const Radius.circular(cornerRadius)),
+      )
       ..fillType = PathFillType.evenOdd;
-    canvas.drawPath(path, paint);
+    canvas.drawPath(scrimPath, scrimPaint);
+
+    final hairlinePaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.25)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.75;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(hole, const Radius.circular(cornerRadius)),
+      hairlinePaint,
+    );
+
+    final bracketPaint = Paint()
+      ..color = Colors.white
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.0
+      ..strokeCap = StrokeCap.round;
+
+    final l = hole.left;
+    final t = hole.top;
+    final r = hole.right;
+    final b = hole.bottom;
+
+    // Top-left
+    canvas.drawPath(
+      Path()
+        ..moveTo(l, t + bracketLength)
+        ..lineTo(l, t + cornerRadius)
+        ..arcToPoint(
+          Offset(l + cornerRadius, t),
+          radius: const Radius.circular(cornerRadius),
+        )
+        ..lineTo(l + bracketLength, t),
+      bracketPaint,
+    );
+
+    // Top-right
+    canvas.drawPath(
+      Path()
+        ..moveTo(r - bracketLength, t)
+        ..lineTo(r - cornerRadius, t)
+        ..arcToPoint(
+          Offset(r, t + cornerRadius),
+          radius: const Radius.circular(cornerRadius),
+        )
+        ..lineTo(r, t + bracketLength),
+      bracketPaint,
+    );
+
+    // Bottom-right
+    canvas.drawPath(
+      Path()
+        ..moveTo(r, b - bracketLength)
+        ..lineTo(r, b - cornerRadius)
+        ..arcToPoint(
+          Offset(r - cornerRadius, b),
+          radius: const Radius.circular(cornerRadius),
+        )
+        ..lineTo(r - bracketLength, b),
+      bracketPaint,
+    );
+
+    // Bottom-left
+    canvas.drawPath(
+      Path()
+        ..moveTo(l + bracketLength, b)
+        ..lineTo(l + cornerRadius, b)
+        ..arcToPoint(
+          Offset(l, b - cornerRadius),
+          radius: const Radius.circular(cornerRadius),
+        )
+        ..lineTo(l, b - bracketLength),
+      bracketPaint,
+    );
   }
 
   @override
-  bool shouldRepaint(covariant _OverlayPainter oldDelegate) =>
+  bool shouldRepaint(covariant _ViewfinderPainter oldDelegate) =>
       oldDelegate.hole != hole;
 }
