@@ -24,8 +24,10 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
   final _attendance = AttendanceRepository();
   final _sync = AttendanceSyncService();
   List<PresensiSession> _sessions = [];
-  bool _loading = true, _backgroundSyncRunning = false;
+  bool _loading = true, _backgroundSyncRunning = false, _syncing = false;
   bool _syncRequestedWhileRunning = false;
+  int _pendingChanges = 0;
+  String? _message;
   String? _loadError;
 
   @override
@@ -38,9 +40,11 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
   Future<void> _loadSessions() async {
     try {
       final sessions = await _attendance.getSessions();
+      final pendingChanges = await _attendance.pendingChangeCount();
       if (!mounted) return;
       setState(() {
         _sessions = sessions;
+        _pendingChanges = pendingChanges;
         _loadError = null;
         _loading = false;
       });
@@ -143,6 +147,12 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
       builder: (sheetContext) => CupertinoActionSheet(
         title: Text(session.namaKelas),
         actions: [
+          if (session.isActive)
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.pop(sheetContext, _SessionAction.end),
+              child: const Text('Akhiri Presensi'),
+            ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(sheetContext, _SessionAction.rename),
             child: const Text('Ubah Nama'),
@@ -162,6 +172,8 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     );
     if (!mounted || action == null) return;
     switch (action) {
+      case _SessionAction.end:
+        await _endSession(session);
       case _SessionAction.rename:
         await _renameSession(session);
       case _SessionAction.delete:
@@ -197,6 +209,41 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     }
   }
 
+  Future<void> _syncAll() async {
+    setState(() {
+      _syncing = true;
+      _message = null;
+    });
+    try {
+      try {
+        await _sync.refreshStudentCache();
+      } catch (_) {
+        // Kehadiran tetap disinkronkan walau cache mahasiswa gagal diperbarui.
+      }
+      final synced = await _sync.syncPending();
+      await _loadSessions();
+      if (!mounted) return;
+      final pending = await _attendance.pendingChangeCount();
+      if (!mounted) return;
+      setState(() {
+        _pendingChanges = pending;
+        _message = pending > 0
+            ? 'Sebagian perubahan belum tersinkron. Periksa koneksi lalu coba lagi.'
+            : synced > 0
+            ? 'Sinkronisasi selesai.'
+            : 'Tidak ada perubahan untuk disinkronkan.';
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _message = 'Sinkronisasi belum berhasil. Periksa koneksi ke server.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
+  }
+
   Future<void> _endSession(PresensiSession session) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -228,12 +275,9 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _message =
-              'Sinkronisasi belum berhasil. Periksa koneksi ke server dan coba lagi.';
+          _message = 'Presensi tidak dapat diakhiri. Coba lagi.';
         });
       }
-    } finally {
-      if (mounted) setState(() => _syncing = false);
     }
   }
 
@@ -595,6 +639,13 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     return '${date.day} ${months[date.month - 1]} ${date.year} · '
         '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
   }
+
+  String _syncLabel(String status) => switch (status) {
+    'synced' => 'Tersinkron',
+    'rejected' => 'Perlu ditinjau',
+    'pending_update' => 'Perubahan lokal',
+    _ => 'Belum tersinkron',
+  };
 }
 
 enum _SessionAction { end, rename, delete }

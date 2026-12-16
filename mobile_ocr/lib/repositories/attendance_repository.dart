@@ -119,6 +119,67 @@ class AttendanceRepository {
     return rows.map(AttendanceRecord.fromMap).toList();
   }
 
+  Future<int> pendingChangeCount({String? sessionId}) async {
+    final db = await _local.database;
+    final args = sessionId == null ? <Object>[] : <Object>[sessionId];
+    final sessions = Sqflite.firstIntValue(await db.rawQuery(
+      "SELECT COUNT(*) FROM presensi_sessions WHERE sync_status IN ('pending', 'pending_update')${sessionId == null ? '' : ' AND local_id = ?'}",
+      args,
+    )) ?? 0;
+    final records = Sqflite.firstIntValue(await db.rawQuery(
+      "SELECT COUNT(*) FROM attendance_records WHERE sync_status IN ('pending', 'pending_update')${sessionId == null ? '' : ' AND session_local_id = ?'}",
+      args,
+    )) ?? 0;
+    final mutations = Sqflite.firstIntValue(await db.rawQuery(
+      'SELECT COUNT(*) FROM sync_mutations${sessionId == null ? '' : ' WHERE session_local_id = ?'}',
+      args,
+    )) ?? 0;
+    return sessions + records + mutations;
+  }
+
+  Future<void> updateAttendanceRecord({
+    required String localId,
+    required String nim,
+    required DateTime scannedAt,
+  }) async {
+    if (!NimParser.isValid(nim)) {
+      throw const FormatException('NIM harus berupa 8–15 digit angka.');
+    }
+    final db = await _local.database;
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        'attendance_records',
+        where: 'local_id = ?',
+        whereArgs: [localId],
+        limit: 1,
+      );
+      if (rows.isEmpty) throw StateError('Catatan kehadiran tidak ditemukan.');
+      final record = rows.first;
+      final sessionId = record['session_local_id']! as String;
+      final duplicate = await txn.query(
+        'attendance_records',
+        columns: ['local_id'],
+        where: 'session_local_id = ? AND nim = ? AND local_id != ?',
+        whereArgs: [sessionId, nim, localId],
+        limit: 1,
+      );
+      if (duplicate.isNotEmpty) throw const DuplicateAttendanceException();
+      final wasSent =
+          record['sync_status'] != 'pending' || record['sync_attempted'] == 1;
+      await txn.update(
+        'attendance_records',
+        {
+          'nim': nim,
+          'scanned_at': scannedAt.toUtc().toIso8601String(),
+          'sync_status': wasSent ? 'pending_update' : 'pending',
+          'error_message': null,
+        },
+        where: 'local_id = ?',
+        whereArgs: [localId],
+      );
+    });
+  }
+
   Future<void> setAttendanceVerified(String localId, bool verified) async {
     final db = await _local.database;
     await db.transaction((txn) async {
@@ -566,4 +627,8 @@ class AttendanceRepository {
         .join();
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
+}
+
+class DuplicateAttendanceException implements Exception {
+  const DuplicateAttendanceException();
 }
