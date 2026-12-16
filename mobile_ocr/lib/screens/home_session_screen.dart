@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
 import '../models/presensi_session_model.dart';
@@ -5,6 +6,13 @@ import '../repositories/attendance_repository.dart';
 import '../services/attendance_sync_service.dart';
 import 'attendance_list_screen.dart';
 import 'scanner_screen.dart';
+
+const _iosBackground = Color(0xFFF2F2F7);
+const _iosCard = Color(0xFFFFFFFF);
+const _iosSeparator = Color(0xFFC6C6C8);
+const _iosAccent = Color(0xFF007AFF);
+const _iosSecondaryLabel = Color(0xFF8E8E93);
+const _iosDestructive = Color(0xFFFF3B30);
 
 class HomeSessionScreen extends StatefulWidget {
   const HomeSessionScreen({super.key});
@@ -41,7 +49,7 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
       if (!mounted) return;
       setState(() {
         _loadError =
-            'Daftar sesi tidak dapat dimuat. Tarik untuk mencoba lagi.';
+            'Daftar sesi tidak dapat dimuat. Tarik ke bawah untuk mencoba lagi.';
         _loading = false;
       });
     }
@@ -89,22 +97,26 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
   }
 
   Future<void> _deleteSession(PresensiSession session) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showCupertinoDialog<bool>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Hapus sesi presensi?'),
-        content: Text(
-          'Sesi “${session.namaKelas}” dan ${session.jumlahHadir} catatan kehadiran di dalamnya akan dihapus. '
-          'Jika sudah tersinkron, penghapusan akan dikirim ke server saat sinkronisasi berikutnya.',
+      builder: (dialogContext) => CupertinoAlertDialog(
+        title: const Text('Hapus Sesi Presensi?'),
+        content: Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+            'Sesi “${session.namaKelas}” dan ${session.jumlahHadir} catatan kehadiran di dalamnya akan dihapus. '
+            'Jika sudah tersinkron, penghapusan akan dikirim ke server saat sinkronisasi berikutnya.',
+          ),
         ),
         actions: [
-          TextButton(
+          CupertinoDialogAction(
             onPressed: () => Navigator.pop(dialogContext, false),
             child: const Text('Batal'),
           ),
-          FilledButton.tonal(
+          CupertinoDialogAction(
+            isDestructiveAction: true,
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Hapus sesi'),
+            child: const Text('Hapus Sesi'),
           ),
         ],
       ),
@@ -133,10 +145,42 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     }
   }
 
+  Future<void> _showSessionActions(PresensiSession session) async {
+    final action = await showCupertinoModalPopup<_SessionAction>(
+      context: context,
+      builder: (sheetContext) => CupertinoActionSheet(
+        title: Text(session.namaKelas),
+        actions: [
+          CupertinoActionSheetAction(
+            onPressed: () => Navigator.pop(sheetContext, _SessionAction.rename),
+            child: const Text('Ubah Nama'),
+          ),
+          CupertinoActionSheetAction(
+            isDestructiveAction: true,
+            onPressed: () => Navigator.pop(sheetContext, _SessionAction.delete),
+            child: const Text('Hapus Sesi'),
+          ),
+        ],
+        cancelButton: CupertinoActionSheetAction(
+          isDefaultAction: true,
+          onPressed: () => Navigator.pop(sheetContext),
+          child: const Text('Batal'),
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case _SessionAction.rename:
+        await _renameSession(session);
+      case _SessionAction.delete:
+        await _deleteSession(session);
+    }
+  }
+
   Future<void> _openScanner(PresensiSession session) async {
     await Navigator.of(
       context,
-    ).push(MaterialPageRoute(builder: (_) => ScannerScreen(session: session)));
+    ).push(CupertinoPageRoute(builder: (_) => ScannerScreen(session: session)));
     await _loadSessions();
   }
 
@@ -167,7 +211,8 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _message = 'Sinkronisasi belum berhasil. Periksa koneksi ke server dan coba lagi.';
+          _message =
+              'Sinkronisasi belum berhasil. Periksa koneksi ke server dan coba lagi.';
         });
       }
     } finally {
@@ -176,163 +221,343 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Presensi'),
-      actions: [
-        IconButton(
-          tooltip: 'Sinkronkan data',
-          onPressed: _syncing ? null : _syncAll,
-          icon: _syncing
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.sync),
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: _iosBackground,
+      body: CustomScrollView(
+        physics: const BouncingScrollPhysics(
+          parent: AlwaysScrollableScrollPhysics(),
         ),
-        const SizedBox(width: 8),
-      ],
-    ),
-    body: SafeArea(
-      child: RefreshIndicator(
-        onRefresh: _loadSessions,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-          children: [
-            Text(
-              'Sesi kuliah',
-              style: Theme.of(context).textTheme.headlineSmall
-                  ?.copyWith(fontWeight: FontWeight.w700, letterSpacing: -.4),
-            ),
-            const SizedBox(height: 6),
-            Text(
-              'Buat sesi, lalu catat kehadiran dengan memindai barcode KTM.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+        slivers: [
+          CupertinoSliverNavigationBar(
+            largeTitle: const Text(
+              'Presensi',
+              style: TextStyle(
+                color: Colors.black,
+                fontWeight: FontWeight.w700,
+                letterSpacing: -0.4,
               ),
             ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: _createSession,
-              icon: const Icon(Icons.add),
-              label: const Text('Buat sesi presensi'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(52),
-              ),
+            backgroundColor: _iosBackground.withValues(alpha: 0.92),
+            border: const Border(
+              bottom: BorderSide(color: _iosSeparator, width: 0.5),
             ),
-            if (_message != null)
-              _InfoMessage(message: _message!, warning: _pendingChanges > 0),
-            if (_pendingChanges > 0)
-              _InfoMessage(
-                message: '$_pendingChanges perubahan menunggu sinkronisasi.',
-                warning: true,
-              ),
-            const SizedBox(height: 28),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Riwayat sesi',
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
+            trailing: CupertinoButton(
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(32, 32),
+              onPressed: _syncing ? null : _syncAll,
+              child: _syncing
+                  ? const CupertinoActivityIndicator(radius: 10)
+                  : const Icon(
+                      CupertinoIcons.arrow_2_circlepath,
+                      size: 22,
+                      color: _iosAccent,
+                    ),
+            ),
+          ),
+          CupertinoSliverRefreshControl(onRefresh: _loadSessions),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Buat sesi kuliah, lalu catat kehadiran dengan memindai barcode KTM.',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w400,
+                      color: Color(0xFF6C6C70),
+                      height: 1.35,
+                    ),
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Muat ulang',
-                  onPressed: _loadSessions,
-                  icon: const Icon(Icons.refresh),
-                ),
-              ],
-            ),
-            if (_loading)
-              const Padding(
-                padding: EdgeInsets.all(28),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (_loadError != null)
-              _InfoMessage(message: _loadError!, warning: true)
-            else if (_sessions.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 28),
-                child: Center(child: Text('Belum ada sesi presensi.')),
-              )
-            else
-              ..._sessions.map(_sessionTile),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  Widget _sessionTile(PresensiSession session) => Card(
-    margin: const EdgeInsets.only(bottom: 10),
-    child: ListTile(
-      contentPadding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-      title: Text(
-        session.namaKelas,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontWeight: FontWeight.w600),
-      ),
-      subtitle: Padding(
-        padding: const EdgeInsets.only(top: 7),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              '${_formatDate(session.waktuMulai)} · ${session.jumlahHadir} hadir',
-            ),
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                _SessionStatus(
-                  label: session.isActive ? 'Aktif' : 'Selesai',
-                  active: session.isActive,
-                ),
-                _SessionStatus(label: _syncLabel(session.syncStatus)),
-              ],
-            ),
-          ],
-        ),
-      ),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute(
-          builder: (_) => AttendanceListScreen(session: session),
-        ),
-      ),
-      trailing: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (session.isActive)
-            IconButton(
-              tooltip: 'Lanjutkan scan',
-              icon: const Icon(Icons.qr_code_scanner),
-              onPressed: () => _openScanner(session),
-            ),
-          PopupMenuButton<_SessionAction>(
-            tooltip: 'Kelola sesi',
-            onSelected: (action) => switch (action) {
-              _SessionAction.rename => _renameSession(session),
-              _SessionAction.delete => _deleteSession(session),
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: _SessionAction.rename,
-                child: Text('Ubah nama'),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    height: 50,
+                    child: FilledButton(
+                      onPressed: _createSession,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: _iosAccent,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(CupertinoIcons.plus, size: 20),
+                          SizedBox(width: 8),
+                          Text(
+                            'Buat Sesi Presensi',
+                            style: TextStyle(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (_message != null)
+                    _InfoBanner(
+                      message: _message!,
+                      warning: _pendingChanges > 0,
+                    ),
+                  if (_pendingChanges > 0)
+                    _InfoBanner(
+                      message:
+                          '$_pendingChanges perubahan menunggu sinkronisasi.',
+                      warning: true,
+                    ),
+                ],
               ),
-              PopupMenuItem(
-                value: _SessionAction.delete,
-                child: Text('Hapus sesi'),
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(32, 28, 16, 8),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'RIWAYAT SESI',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w400,
+                        color: Color(0xFF6C6C70),
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                  ),
+                  CupertinoButton(
+                    padding: EdgeInsets.zero,
+                    minimumSize: const Size(28, 24),
+                    onPressed: _loadSessions,
+                    child: const Icon(
+                      CupertinoIcons.refresh,
+                      size: 17,
+                      color: _iosAccent,
+                    ),
+                  ),
+                ],
               ),
-            ],
+            ),
+          ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 40),
+              child: _buildSessionsSection(),
+            ),
           ),
         ],
       ),
-    ),
-  );
+    );
+  }
+
+  Widget _buildSessionsSection() {
+    if (_loading) {
+      return Container(
+        decoration: BoxDecoration(
+          color: _iosCard,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        padding: const EdgeInsets.symmetric(vertical: 36),
+        child: const Center(child: CupertinoActivityIndicator(radius: 12)),
+      );
+    }
+
+    if (_loadError != null) {
+      return Container(
+        decoration: BoxDecoration(
+          color: _iosCard,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        padding: const EdgeInsets.all(20),
+        child: Row(
+          children: [
+            const Icon(
+              CupertinoIcons.exclamationmark_circle,
+              color: _iosDestructive,
+              size: 20,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                _loadError!,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
+                  color: _iosDestructive,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_sessions.isEmpty) {
+      return Container(
+        decoration: BoxDecoration(
+          color: _iosCard,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 36),
+        child: const Column(
+          children: [
+            Icon(
+              CupertinoIcons.calendar_today,
+              size: 32,
+              color: _iosSecondaryLabel,
+            ),
+            SizedBox(height: 10),
+            Text(
+              'Belum ada sesi presensi.',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w400,
+                color: _iosSecondaryLabel,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Container(
+      decoration: BoxDecoration(
+        color: _iosCard,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          for (var i = 0; i < _sessions.length; i++) ...[
+            _sessionRow(_sessions[i]),
+            if (i < _sessions.length - 1)
+              const Padding(
+                padding: EdgeInsets.only(left: 16),
+                child: Divider(height: 0.5, thickness: 0.5, color: _iosSeparator),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _sessionRow(PresensiSession session) {
+    final isRejected = session.syncStatus == 'rejected';
+    return Material(
+      color: _iosCard,
+      child: InkWell(
+        onTap: () => Navigator.of(context).push(
+          CupertinoPageRoute(
+            builder: (_) => AttendanceListScreen(session: session),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 13, 12, 13),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      session.namaKelas,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '${_formatDate(session.waktuMulai)} · ${session.jumlahHadir} hadir',
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w400,
+                        color: _iosSecondaryLabel,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Text(
+                          session.isActive ? 'Aktif' : 'Selesai',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: session.isActive
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: session.isActive
+                                ? _iosAccent
+                                : _iosSecondaryLabel,
+                          ),
+                        ),
+                        const Text(
+                          ' · ',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: _iosSecondaryLabel,
+                          ),
+                        ),
+                        Flexible(
+                          child: Text(
+                            _syncLabel(session.syncStatus),
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w400,
+                              color: isRejected
+                                  ? _iosDestructive
+                                  : _iosSecondaryLabel,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (session.isActive)
+                CupertinoButton(
+                  padding: const EdgeInsets.all(6),
+                  minimumSize: const Size(34, 34),
+                  onPressed: () => _openScanner(session),
+                  child: const Icon(
+                    CupertinoIcons.qrcode_viewfinder,
+                    size: 22,
+                    color: _iosAccent,
+                  ),
+                ),
+              CupertinoButton(
+                padding: const EdgeInsets.all(6),
+                minimumSize: const Size(32, 32),
+                onPressed: () => _showSessionActions(session),
+                child: const Icon(
+                  CupertinoIcons.ellipsis,
+                  size: 20,
+                  color: _iosSecondaryLabel,
+                ),
+              ),
+              const Icon(
+                CupertinoIcons.chevron_right,
+                size: 16,
+                color: _iosSeparator,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 
   String _syncLabel(String status) => switch (status) {
     'synced' => 'Tersinkron',
@@ -389,41 +614,71 @@ class _SessionNameDialogState extends State<_SessionNameDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-    scrollable: true,
-    title: Text(widget.initialName == null ? 'Sesi baru' : 'Ubah nama sesi'),
-    content: Form(
-      key: _formKey,
-      child: TextFormField(
-        controller: _controller,
-        autofocus: true,
-        maxLength: 100,
-        textCapitalization: TextCapitalization.words,
-        textInputAction: TextInputAction.done,
-        onFieldSubmitted: (_) => _submit(),
-        validator: (value) {
-          if ((value ?? '').trim().isEmpty) {
-            return 'Nama mata kuliah atau kelas wajib diisi.';
-          }
-          return null;
-        },
-        decoration: const InputDecoration(
-          labelText: 'Mata kuliah / kelas',
-          hintText: 'Contoh: Pemrograman Mobile A',
+  Widget build(BuildContext context) {
+    final isNew = widget.initialName == null;
+    return AlertDialog(
+      backgroundColor: _iosCard,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      scrollable: true,
+      title: Text(
+        isNew ? 'Sesi Baru' : 'Ubah Nama Sesi',
+        style: const TextStyle(
+          fontSize: 17,
+          fontWeight: FontWeight.w600,
+          color: Colors.black,
         ),
       ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('Batal'),
+      content: Form(
+        key: _formKey,
+        child: TextFormField(
+          controller: _controller,
+          autofocus: true,
+          maxLength: 100,
+          textCapitalization: TextCapitalization.words,
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _submit(),
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400),
+          validator: (value) {
+            if ((value ?? '').trim().isEmpty) {
+              return 'Nama mata kuliah atau kelas wajib diisi.';
+            }
+            return null;
+          },
+          decoration: const InputDecoration(
+            labelText: 'Mata kuliah / kelas',
+            hintText: 'Contoh: Pemrograman Mobile A',
+            counterText: '',
+          ),
+        ),
       ),
-      FilledButton(
-        onPressed: _submit,
-        child: Text(widget.initialName == null ? 'Buat sesi' : 'Simpan'),
-      ),
-    ],
-  );
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text(
+            'Batal',
+            style: TextStyle(
+              color: _iosAccent,
+              fontSize: 16,
+              fontWeight: FontWeight.w400,
+            ),
+          ),
+        ),
+        TextButton(
+          onPressed: _submit,
+          child: Text(
+            isNew ? 'Buat Sesi' : 'Simpan',
+            style: const TextStyle(
+              color: _iosAccent,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
@@ -431,39 +686,40 @@ class _SessionNameDialogState extends State<_SessionNameDialog> {
   }
 }
 
-class _InfoMessage extends StatelessWidget {
-  const _InfoMessage({required this.message, this.warning = false});
+class _InfoBanner extends StatelessWidget {
+  const _InfoBanner({required this.message, this.warning = false});
   final String message;
   final bool warning;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 12),
-    child: Text(
-      message,
-      style: TextStyle(
-        color: warning
-            ? Theme.of(context).colorScheme.error
-            : Theme.of(context).colorScheme.onSurfaceVariant,
-      ),
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(top: 12),
+    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+    decoration: BoxDecoration(
+      color: _iosCard,
+      borderRadius: BorderRadius.circular(12),
     ),
-  );
-}
-
-class _SessionStatus extends StatelessWidget {
-  const _SessionStatus({required this.label, this.active = false});
-  final String label;
-  final bool active;
-
-  @override
-  Widget build(BuildContext context) => Text(
-    label,
-    style: TextStyle(
-      color: active
-          ? Theme.of(context).colorScheme.primary
-          : Theme.of(context).colorScheme.onSurfaceVariant,
-      fontSize: 12,
-      fontWeight: active ? FontWeight.w600 : FontWeight.normal,
+    child: Row(
+      children: [
+        Icon(
+          warning
+              ? CupertinoIcons.exclamationmark_circle
+              : CupertinoIcons.info_circle,
+          size: 18,
+          color: warning ? _iosDestructive : _iosAccent,
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Text(
+            message,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w400,
+              color: warning ? _iosDestructive : const Color(0xFF3C3C43),
+            ),
+          ),
+        ),
+      ],
     ),
   );
 }
