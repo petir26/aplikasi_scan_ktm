@@ -37,10 +37,11 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
         _loadError = null;
         _loading = false;
       });
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
-        _loadError = 'Sesi belum dapat dimuat: $error';
+        _loadError =
+            'Daftar sesi tidak dapat dimuat. Tarik untuk mencoba lagi.';
         _loading = false;
       });
     }
@@ -53,10 +54,11 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
       final session = await _attendance.createSession(name);
       if (!mounted) return;
       await _openScanner(session);
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Gagal membuat sesi: $error')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Sesi tidak dapat dibuat. Coba lagi.')),
+      );
     }
   }
 
@@ -74,13 +76,14 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
       await _attendance.updateSessionName(session.localId, name);
       await _loadSessions();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Nama sesi diperbarui di perangkat.')),
-      );
-    } catch (error) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Nama sesi diperbarui.')));
+    } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Nama sesi belum dapat diperbarui: $error')),
+        const SnackBar(
+          content: Text('Nama sesi tidak dapat diperbarui. Coba lagi.'),
+        ),
       );
     }
   }
@@ -91,8 +94,8 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
       builder: (dialogContext) => AlertDialog(
         title: const Text('Hapus sesi presensi?'),
         content: Text(
-          'Sesi “${session.namaKelas}” dan ${session.jumlahHadir} catatan kehadiran di dalamnya akan dihapus dari perangkat. '
-          'Jika sesi atau catatannya pernah tersinkron, salinan server tidak ikut terhapus sampai API mendukung penghapusan.',
+          'Sesi “${session.namaKelas}” dan ${session.jumlahHadir} catatan kehadiran di dalamnya akan dihapus. '
+          'Jika sudah tersinkron, penghapusan akan dikirim ke server saat sinkronisasi berikutnya.',
         ),
         actions: [
           TextButton(
@@ -117,15 +120,15 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
         SnackBar(
           content: Text(
             needsServerDelete
-                ? 'Sesi dihapus dari perangkat. Penghapusan server menunggu dukungan API.'
-                : 'Sesi dihapus dari perangkat.',
+                ? 'Sesi dihapus. Perubahan menunggu sinkronisasi.'
+                : 'Sesi dihapus.',
           ),
         ),
       );
-    } catch (error) {
+    } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Sesi belum dapat dihapus: $error')),
+        const SnackBar(content: Text('Sesi tidak dapat dihapus. Coba lagi.')),
       );
     }
   }
@@ -142,37 +145,29 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
       _syncing = true;
       _message = null;
     });
-    String? cacheError;
-    var cachedStudents = 0;
     try {
-      cachedStudents = await _sync.refreshStudentCache();
-    } catch (error) {
-      cacheError = error.toString();
+      await _sync.refreshStudentCache();
+    } catch (_) {
+      // Presensi tetap dapat disinkronkan jika data mahasiswa gagal diperbarui.
     }
     try {
-      final syncedRecords = await _sync.syncPending();
+      final syncedItems = await _sync.syncPending();
       final pendingChanges = await _attendance.pendingMutationCount();
       if (mounted) {
         setState(() {
           _pendingChanges = pendingChanges;
-          _message = [
-            '$syncedRecords catatan baru dikonfirmasi server.',
-            if (cacheError == null) '$cachedStudents data mahasiswa di cache.',
-            if (pendingChanges > 0)
-              '$pendingChanges perubahan lokal menunggu dukungan API edit/hapus.',
-            if (cacheError != null)
-              'Cache mahasiswa belum diperbarui: $cacheError',
-            if (syncedRecords == 0 && pendingChanges == 0)
-              'Tidak ada catatan pending.',
-          ].join(' ');
+          _message = pendingChanges > 0
+              ? null
+              : syncedItems > 0
+              ? 'Sinkronisasi selesai.'
+              : 'Tidak ada perubahan untuk disinkronkan.';
         });
       }
       await _loadSessions();
-    } catch (error) {
+    } catch (_) {
       if (mounted) {
         setState(() {
-          _message =
-              'Sinkronisasi gagal: $error. Data tetap tersimpan di perangkat.';
+          _message = 'Sinkronisasi belum berhasil. Periksa koneksi ke server dan coba lagi.';
         });
       }
     } finally {
@@ -186,9 +181,7 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
       title: const Text('Presensi'),
       actions: [
         IconButton(
-          tooltip: _pendingChanges == 0
-              ? 'Sinkronkan data'
-              : 'Sinkronkan data; perubahan edit/hapus menunggu API',
+          tooltip: 'Sinkronkan data',
           onPressed: _syncing ? null : _syncAll,
           icon: _syncing
               ? const SizedBox(
@@ -232,8 +225,7 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
               _InfoMessage(message: _message!, warning: _pendingChanges > 0),
             if (_pendingChanges > 0)
               _InfoMessage(
-                message:
-                    '$_pendingChanges perubahan edit/hapus tersimpan di perangkat dan menunggu dukungan API.',
+                message: '$_pendingChanges perubahan menunggu sinkronisasi.',
                 warning: true,
               ),
             const SizedBox(height: 28),

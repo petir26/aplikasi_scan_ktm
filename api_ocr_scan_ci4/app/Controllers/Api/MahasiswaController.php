@@ -35,7 +35,7 @@ class MahasiswaController extends BaseController
         }
 
         $student = db_connect()->table('mahasiswa')
-            ->select('nim, nama_lengkap, prodi, fakultas, angkatan, status')
+            ->select('nim, nama_lengkap, tempat_lahir, tanggal_lahir, prodi, fakultas, angkatan, status')
             ->where('nim', $nim)->get()->getRowArray();
 
         if ($student === null) {

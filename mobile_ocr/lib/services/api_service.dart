@@ -46,7 +46,7 @@ class ApiService {
     }
   }
 
-  Future<Mahasiswa> verifyMahasiswa(String nim) async {
+  Future<Mahasiswa> fetchMahasiswaDetail(String nim) async {
     try {
       final response = await http
           .get(
@@ -59,7 +59,7 @@ class ApiService {
           body['status'] != true ||
           body['data'] is! Map<String, dynamic>) {
         throw ApiException(
-          body['message']?.toString() ?? 'NIM tidak terdaftar dalam database.',
+          body['message']?.toString() ?? 'Data mahasiswa tidak ditemukan.',
         );
       }
       return Mahasiswa.fromJson(body['data'] as Map<String, dynamic>);
@@ -67,7 +67,7 @@ class ApiService {
       rethrow;
     } on Exception {
       throw const ApiException(
-        'Tidak dapat memverifikasi NIM ke server. Pastikan API dan jaringan aktif.',
+        'Profil mahasiswa tidak dapat dimuat. Periksa koneksi dan coba lagi.',
       );
     }
   }

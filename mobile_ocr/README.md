@@ -1,45 +1,33 @@
-# KTM Scan (Flutter)
+# Aplikasi Android Presensi KTM
 
-Prototipe presensi kuliah dengan sesi dan catatan lokal SQLite. Dosen memindai barcode KTM yang berisi NIM. Sebelum kehadiran dicatat, NIM diverifikasi ke database melalui API CI4; karena itu pemindaian memerlukan koneksi server.
+Aplikasi Flutter untuk mencatat kehadiran melalui barcode KTM. Di Android, `mobile_scanner` menggunakan Google ML Kit untuk membaca barcode. Aplikasi memeriksa format NIM, menyimpan hasil ke SQLite, dan mengirim data ke API saat server tersedia.
 
 ## Menjalankan
 
-```bash
+Pastikan backend berjalan dan alamat API dapat dijangkau dari perangkat. Dari folder ini:
+
+```powershell
 flutter pub get
 flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8080/api --dart-define=API_KEY=dev-ktm-scanner-key
 ```
 
-`10.0.2.2` adalah alamat host dari Android Emulator. Untuk perangkat fisik, ganti dengan alamat IPv4 komputer pada jaringan lokal, misalnya `http://192.168.1.10:8080/api`. Pastikan perangkat dan komputer tersambung ke jaringan yang sama. Jalankan API dengan `php spark serve --host 0.0.0.0 --port 8080`, dan gunakan API key yang sama dengan `.env` CI4.
+Untuk HP fisik, ganti `10.0.2.2` dengan alamat IPv4 komputer pada jaringan yang sama. Konfigurasi API key harus sama dengan `API_KEY` pada `.env` backend.
 
-Prototipe mengizinkan HTTP lokal untuk development. Gunakan HTTPS sebelum aplikasi dipakai pada jaringan publik.
+## Alur penggunaan
 
-Alur: buat sesi → arahkan kamera ke barcode KTM → aplikasi meminta `GET /api/mahasiswa/{nim}` → jika NIM terdaftar, NIM dan waktu scan tersimpan di perangkat → lihat daftar hadir → sinkronkan catatan saat online. NIM yang tidak terdaftar atau kegagalan menghubungi server tidak akan dicatat sebagai hadir. Tombol input NIM manual tersedia sebagai cadangan dan mengikuti verifikasi yang sama.
+1. Buat sesi dengan nama mata kuliah atau kelas.
+2. Pindai barcode KTM atau masukkan NIM secara manual.
+3. Buka daftar hadir untuk melihat catatan, membuka profil mahasiswa, atau memverifikasi kehadiran.
+4. Tekan tombol sinkronisasi saat server tersedia.
 
-## Verifikasi mahasiswa
+Sesi dan catatan tetap tersimpan di ponsel saat offline. Data yang belum diterima server akan dicoba lagi pada sinkronisasi berikutnya. NIM yang tidak ditemukan di database ditampilkan sebagai ditolak beserta alasan dari server.
 
-API mengembalikan data mahasiswa untuk NIM terdaftar dan HTTP 404 untuk NIM yang tidak ditemukan. Aplikasi hanya memakai hasil ini sebagai pemeriksaan keanggotaan pada tahap ini; tampilan profil mahasiswa belum dibuat. Jika API atau jaringan tidak tersedia, aplikasi menolak catatan baru dan menampilkan pesan verifikasi gagal.
+## Perilaku sinkronisasi
 
-## Edit dan hapus saat offline
+`POST /api/presensi/sinkronisasi` menerima sesi dan catatan baru, perubahan data, status verifikasi, serta operasi hapus. Server mengembalikan hasil per catatan dan per perubahan; aplikasi menghapus antrean lokal setelah menerima konfirmasi sukses.
 
-Edit/hapus sesi dan catatan hadir langsung tersimpan di SQLite. Catatan yang belum pernah dicoba sinkron dapat diubah atau dibuang lokal. Jika data sudah tersinkron atau pernah dikirim tetapi belum mendapat jawaban server, perubahan disimpan sebagai antrean lokal dan tidak dikirim lewat endpoint sinkronisasi lama. Statusnya tetap terlihat sebagai perubahan lokal; server belum dianggap berubah.
+Profil pada layar data mahasiswa dimuat dari `GET /api/mahasiswa/{nim}`. Daftar sesi dan catatan utama dibaca dari SQLite supaya tetap tersedia tanpa koneksi.
 
-Endpoint saat ini hanya menerima pembuatan/sinkronisasi sesi dan catatan (`POST /presensi/sinkronisasi`). Agar edit/hapus ikut tersinkron, backend perlu menyediakan endpoint perubahan yang idempoten, misalnya `POST /presensi/perubahan`:
+## Batasan
 
-```json
-{
-  "operations": [
-    {
-      "operation_id": "uuid-operasi",
-      "action": "update_attendance",
-      "local_id": "uuid-catatan",
-      "session_local_id": "uuid-sesi",
-      "nim": "2411016210011",
-      "waktu_scan": "2026-12-10T08:12:31Z"
-    }
-  ]
-}
-```
-
-`action` yang diperlukan: `update_session`, `delete_session`, `update_attendance`, dan `delete_attendance`. Validasi NIM 8–15 digit serta keunikan `(session_local_id, nim)` harus diterapkan dalam transaksi. Penghapusan sesi harus menghapus catatan server terkait; penghapusan ID yang sudah tidak ada sebaiknya idempoten. Balas per operasi dengan `operation_id`, status `synced` atau `rejected`, dan alasan bila ditolak. Server harus menyimpan `operation_id` yang sudah diproses agar pengiriman ulang aman.
-
-Antrean perubahan sudah disimpan pada tabel SQLite `sync_mutations`, tetapi pengiriman dan penghapusan antrean setelah konfirmasi server belum diaktifkan karena kontrak endpoint tersebut belum tersedia. Setelah endpoint dibuat, klien perlu mengirim antrean itu dan menghapus/menandai operasi hanya setelah menerima hasil per operasi dari server.
+Aplikasi belum memiliki akun dosen. API key pengembangan dipakai bersama dan tidak digunakan untuk deployment publik. Untuk penggunaan nyata, tambahkan autentikasi dosen, HTTPS, dan audit identitas verifikator.
