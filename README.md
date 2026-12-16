@@ -1,15 +1,15 @@
 # Presensi Kuliah dengan Barcode KTM
 
-Aplikasi Android untuk membuat sesi kuliah dan mencatat kehadiran dari barcode NIM pada KTM. Scanner Android memakai Google ML Kit melalui `mobile_scanner`; hasil barcode divalidasi sebagai NIM sebelum dicatat. Data disimpan di SQLite agar pemindaian tetap dapat digunakan tanpa internet, lalu dikirim ke REST API CodeIgniter 4 saat server tersedia.
+Aplikasi Android untuk membuat sesi kuliah dan mencatat kehadiran dari barcode NIM pada KTM. Scanner Android memakai Google ML Kit melalui `mobile_scanner`. Sebelum catatan dibuat, aplikasi memvalidasi format NIM lalu meminta API memeriksa NIM pada database mahasiswa. NIM yang tidak ditemukan atau tidak dapat diverifikasi tidak disimpan sebagai kehadiran. Catatan yang lolos pemeriksaan disimpan di SQLite, lalu disinkronkan ke REST API CodeIgniter 4.
 
 ## Fitur
 
 - Membuat, mengubah, melihat, dan menghapus sesi presensi.
 - Memindai barcode KTM atau memasukkan NIM secara manual.
-- Menolak NIM yang formatnya salah dan mencegah presensi ganda dalam satu sesi.
+- Menolak NIM yang formatnya salah atau tidak terdaftar di database dan mencegah presensi ganda dalam satu sesi.
 - Menampilkan profil mahasiswa dari MySQL melalui API.
 - Memverifikasi kehadiran serta menyinkronkan presensi dan perubahan sesi/catatan.
-- Menyimpan perubahan lokal sampai server dapat dijangkau.
+- Menyimpan sesi dan perubahan lokal sampai server dapat dijangkau. Pencatatan NIM baru tetap memerlukan koneksi API untuk pemeriksaan database.
 
 ## Menjalankan backend
 

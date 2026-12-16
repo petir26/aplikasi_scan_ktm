@@ -1,12 +1,9 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
-import '../core/utils/nim_parser.dart';
 import '../models/attendance_record_model.dart';
 import '../models/presensi_session_model.dart';
 import '../repositories/attendance_repository.dart';
-import '../services/attendance_sync_service.dart';
 import 'student_detail_screen.dart';
 
 const _iosBackground = Color(0xFFF2F2F7);
@@ -25,10 +22,8 @@ class AttendanceListScreen extends StatefulWidget {
 
 class _AttendanceListScreenState extends State<AttendanceListScreen> {
   final _attendance = AttendanceRepository();
-  final _syncService = AttendanceSyncService();
   List<AttendanceRecord> _records = [];
-  bool _loading = true, _syncing = false;
-  int _pendingChanges = 0;
+  bool _loading = true;
   String? _error;
 
   @override
@@ -40,13 +35,9 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
   Future<void> _load() async {
     try {
       final records = await _attendance.getRecords(widget.session.localId);
-      final pendingChanges = await _attendance.pendingMutationCount(
-        sessionId: widget.session.localId,
-      );
       if (!mounted) return;
       setState(() {
         _records = records;
-        _pendingChanges = pendingChanges;
         _error = null;
         _loading = false;
       });
@@ -140,20 +131,11 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      final needsServerDelete = await _attendance.deleteAttendanceRecord(
-        record.localId,
-      );
+      await _attendance.deleteAttendanceRecord(record.localId);
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            needsServerDelete
-                ? 'Catatan dihapus. Perubahan menunggu sinkronisasi.'
-                : 'Catatan dihapus.',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Catatan dihapus.')));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

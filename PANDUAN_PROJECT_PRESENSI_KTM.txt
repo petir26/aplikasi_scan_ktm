@@ -1,0 +1,266 @@
+PANDUAN MEMAHAMI PROJECT PRESENSI KTM
+====================================
+
+Dokumen ini menjelaskan tujuan project, struktur aplikasi, alur dari kamera sampai database, fungsi setiap bagian, kaitannya dengan pedoman tugas, cara menjalankan, dan batasan yang perlu disampaikan saat presentasi.
+
+1. GAMBARAN PROJECT
+-------------------
+Nama aplikasi: Presensi Kuliah dengan Barcode KTM.
+
+Aplikasi Android ini membantu dosen membuat sesi kuliah dan mencatat kehadiran mahasiswa dengan membaca barcode pada KTM. Isi barcode yang diharapkan adalah NIM. Android membaca barcode menggunakan Google ML Kit melalui paket mobile_scanner. Aplikasi lalu memeriksa format NIM dan memastikan NIM tersebut terdaftar pada database mahasiswa server sebelum membuat catatan kehadiran.
+
+Data sesi dan catatan disimpan di SQLite pada ponsel. Data yang diterima secara lokal kemudian dapat disinkronkan ke REST API CodeIgniter 4 dan MySQL. Karena aplikasi memeriksa keanggotaan NIM ke server sebelum menerima scan baru, koneksi ke API diperlukan untuk mencatat kehadiran baru. Jika server tidak dapat dihubungi atau NIM tidak ditemukan, catatan tidak dibuat.
+
+Catatan penting: aplikasi membaca barcode, bukan OCR. Folder mobile_ocr adalah nama internal Flutter yang lama; fitur yang dipakai adalah barcode scanner.
+
+2. ARSITEKTUR
+-------------
+Pengguna/dosen
+    -> Aplikasi Flutter Android
+    -> Kamera dan Google ML Kit melalui mobile_scanner
+    -> Validasi format NIM dan pengecekan NIM ke REST API
+    -> Penyimpanan catatan kehadiran di SQLite
+    -> Sinkronisasi REST API
+    -> Database MySQL
+
+SQLite menjadi penyimpanan lokal aplikasi. MySQL menjadi sumber data induk mahasiswa serta menyimpan sesi dan presensi yang sudah disinkronkan. PHPMyAdmin hanya alat untuk melihat/mengelola MySQL; aplikasi Android berkomunikasi langsung dengan API, bukan dengan PHPMyAdmin.
+
+3. STRUKTUR PROJECT
+-------------------
+README.md
+    Ringkasan fitur, setup backend dan Android, endpoint, dan batasan.
+
+prd_scan_ktm.md
+    Kebutuhan produk, pengguna, alur, aturan bisnis, arsitektur, model data, API, dan daftar skenario pengujian.
+
+PANDUAN_PROJECT_PRESENSI_KTM.txt
+    Dokumen penjelasan project dan bahan belajar/presentasi.
+
+mobile_ocr/
+    Source code aplikasi Flutter.
+
+api_ocr_scan_ci4/
+    Source code REST API CodeIgniter 4, migration, seeder, konfigurasi, dan tes backend.
+
+4. BAGIAN APLIKASI FLUTTER
+--------------------------
+mobile_ocr/lib/main.dart
+    Titik masuk aplikasi, tema, dan halaman pertama.
+
+mobile_ocr/lib/screens/home_session_screen.dart
+    Beranda sesi: membuat, membuka, mengubah nama, menghapus, dan mengakhiri sesi dari menu titik tiga. Perubahan tertunda dikirim otomatis di latar belakang.
+
+mobile_ocr/lib/screens/scanner_screen.dart
+    Mengaktifkan kamera, menerima hasil barcode, memeriksa NIM, mencatat kehadiran melalui repository, dan mengarahkan pengguna ke daftar hadir.
+
+mobile_ocr/lib/screens/manual_nim_screen.dart
+    Form input NIM sebagai cara cadangan. Form memeriksa bahwa NIM terdiri dari 8 sampai 15 digit. Keberadaan NIM diperiksa sesudah form dikirim oleh repository melalui API yang sama dengan alur barcode.
+
+mobile_ocr/lib/screens/attendance_list_screen.dart
+    Membaca daftar hadir lokal, membuka detail, menghapus catatan, serta memverifikasi atau membatalkan verifikasi. NIM dan waktu scan tidak dapat diedit.
+
+mobile_ocr/lib/screens/student_detail_screen.dart
+    Menampilkan profil mahasiswa dari respons API berdasarkan NIM.
+
+mobile_ocr/lib/core/utils/nim_parser.dart
+    Aturan format NIM: 8 sampai 15 digit dan tidak boleh mengandung spasi/huruf.
+
+mobile_ocr/lib/core/database/local_database.dart
+    Membuka dan memigrasikan SQLite. Tabel lokal utamanya adalah presensi_sessions, attendance_records, mahasiswa_cache, dan sync_mutations.
+
+mobile_ocr/lib/models/
+    Objek data PresensiSession, AttendanceRecord, dan Mahasiswa; mengubah data database/JSON menjadi objek yang dipakai aplikasi.
+
+mobile_ocr/lib/repositories/attendance_repository.dart
+    Logika data lokal: sesi, cek sesi aktif, cek duplikat, validasi NIM, verifikasi API sebelum insert, CRUD, dan menyusun/menerapkan hasil sinkronisasi.
+
+mobile_ocr/lib/services/api_service.dart
+    Permintaan HTTP ke backend. API key dikirim pada header X-API-KEY.
+
+mobile_ocr/lib/services/attendance_sync_service.dart
+    Memperbarui cache mahasiswa dan mengirim antrean sesi/catatan/perubahan.
+
+mobile_ocr/lib/core/constants/api_constants.dart
+    Base URL dan API key dari dart-define saat aplikasi dijalankan.
+
+mobile_ocr/test/
+    Tes Flutter. Tes yang sudah ada mencakup validasi format NIM; itu belum menguji seluruh alur API, SQLite, dan kamera.
+
+5. ALUR SCAN BARCODE DAN INPUT MANUAL
+-------------------------------------
+1. Dosen membuka sesi yang masih aktif.
+2. Untuk barcode, mobile_scanner membaca barcode dari kamera dengan ML Kit. Untuk input manual, dosen mengetik NIM pada form.
+3. Kedua jalur memanggil fungsi pencatatan yang sama pada AttendanceRepository.
+4. Aplikasi menolak format selain 8-15 digit.
+5. Aplikasi memastikan sesi masih ada dan belum berakhir. Jika NIM sudah dicatat dalam sesi tersebut, scan ditandai duplikat dan tidak menambah catatan.
+6. Aplikasi meminta profil NIM ke endpoint GET /api/mahasiswa/{nim}. Endpoint membaca tabel mahasiswa di MySQL.
+7. Jika server menjawab NIM terdaftar, barulah aplikasi menyimpan NIM, nama, waktu scan UTC, sumber input, dan status awal ke SQLite.
+8. Jika server menjawab NIM tidak ditemukan, aplikasi menolak dan tidak memasukkan catatan ke SQLite.
+9. Jika server/API tidak dapat dijangkau, aplikasi juga tidak membuat catatan karena keanggotaan NIM belum dapat diverifikasi. Pengguna diminta memeriksa koneksi lalu mencoba kembali.
+
+Dengan demikian, aturan database berlaku sama untuk barcode dan input manual. Mengubah isi barcode menjadi input manual tidak melewati pengecekan server.
+
+6. HALAMAN DAN FITUR
+--------------------
+Beranda:
+    Membuat sesi dengan nama mata kuliah/kelas; sesi baru aktif dan sesi aktif sebelumnya ditutup. Menampilkan riwayat sesi, jumlah hadir, status aktif/selesai, dan menu titik tiga. Menu pada sesi aktif memiliki aksi Akhiri presensi.
+
+Scanner:
+    Membaca barcode KTM, menampilkan jumlah hadir, mendukung flash, menunjukkan hasil/duplikat, serta membuka input manual dan daftar hadir. Tidak ada aksi mengakhiri sesi di halaman ini.
+
+Daftar hadir:
+    Menampilkan NIM, nama yang sudah diverifikasi dari server, waktu scan lokal, sumber barcode/manual, dan verifikasi dosen. Item dapat dibuka untuk melihat profil. Catatan bisa dihapus, tetapi NIM/waktu tidak bisa diedit.
+
+Profil mahasiswa:
+    Memuat NIM, nama, prodi, fakultas, angkatan, status, dan tempat/tanggal lahir jika tersedia. Halaman ini membutuhkan API.
+
+Verifikasi:
+    Status dan waktu diverifikasi disimpan lokal, lalu dikirim pada sinkronisasi. Prototipe belum menyimpan identitas dosen yang menekan tombol.
+
+7. DATABASE
+-----------
+SQLite pada ponsel:
+    presensi_sessions: sesi, waktu mulai/selesai, status sinkronisasi, dan penanda percobaan kirim.
+    attendance_records: NIM, nama, sesi, waktu scan, sumber, status sinkronisasi, alasan penolakan, status verifikasi, dan waktu verifikasi.
+    mahasiswa_cache: data mahasiswa yang pernah diambil dari API agar nama dapat ditampilkan lokal.
+    sync_mutations: operasi update/delete yang harus dikirim setelah data lokal berubah.
+
+MySQL pada server:
+    mahasiswa: data master mahasiswa; NIM adalah kunci untuk lookup keanggotaan.
+    presensi_sesi: sesi yang tersinkron.
+    presensi_kehadiran: catatan kehadiran; memiliki relasi ke sesi dan mahasiswa serta status/waktu verifikasi.
+    riwayat_scan: tabel fitur log-scan lama, terpisah dari alur utama sinkronisasi presensi.
+
+Migration 2026-12-08 menyiapkan tabel mahasiswa dan riwayat scan lama. Migration 2026-12-10 membuat tabel sesi/presensi. Migration 2026-12-16 menambahkan kolom profil dan verifikasi yang belum ada. Pasangan (session_local_id, nim) dibuat unik agar seorang mahasiswa hanya memiliki satu catatan per sesi.
+
+Seeder MahasiswaSeeder hanya untuk data contoh pengembangan. Seeder tidak menggantikan roster mahasiswa kelompok.
+
+8. REST API
+-----------
+Semua endpoint dalam grup /api menggunakan header X-API-KEY.
+
+GET /api/mahasiswa
+    Mengambil daftar mahasiswa untuk cache; mendukung updated_since.
+
+GET /api/mahasiswa/{nim}
+    Mengambil profil dari tabel mahasiswa. NIM ditemukan menghasilkan profil; NIM tak ditemukan menghasilkan 404.
+    Aplikasi menggunakan endpoint ini sebelum membuat catatan scan maupun input manual.
+
+GET /api/presensi?session_id={uuid}
+    Membaca sesi dan daftar kehadiran di server. Parameter session_id opsional. Aplikasi tetap menggunakan SQLite untuk daftar lokal.
+
+POST /api/presensi/sinkronisasi
+    Mengirim sesi/catatan, waktu scan, status verifikasi, perubahan nama sesi, dan operasi delete. API memvalidasi data, menyimpan dalam transaksi, dan memberi hasil per catatan/perubahan.
+
+GET /api/log-scan dan POST /api/log-scan
+    Endpoint kompatibilitas fitur lama, bukan endpoint utama alur presensi.
+
+Update/delete disampaikan sebagai operasi di payload batch sinkronisasi, bukan endpoint HTTP PATCH/DELETE terpisah. API key adalah akses prototipe bersama, bukan akun/identitas dosen.
+
+9. CRUD
+-------
+Create:
+    Buat sesi dan catatan lokal. Catatan baru hanya dibuat sesudah lookup NIM berhasil.
+Read:
+    Baca sesi/catatan dari SQLite; baca profil dan data presensi server melalui GET.
+Update:
+    Ubah nama sesi dan status verifikasi. NIM/waktu catatan tidak dapat diubah dari aplikasi.
+Delete:
+    Hapus sesi/catatan lokal. Jika data sebelumnya telah dikirim, operasi penghapusan masuk ke antrean lalu dikirim ke server.
+
+Master mahasiswa tidak dibuat/diedit dari UI presensi; data induknya dikelola pada database. CRUD yang relevan dalam aplikasi adalah sesi dan catatan kehadiran.
+
+10. KAITAN DENGAN PEDOMAN TUGAS
+--------------------------------
+Google ML Kit: digunakan untuk membaca barcode KTM pada Android.
+Hasil ML diolah: teks barcode menjadi NIM tervalidasi, diperiksa ke database, dicek duplikat, kemudian digunakan sebagai data kehadiran.
+REST API: aplikasi berkomunikasi dengan backend CodeIgniter melalui HTTP/JSON.
+Database: SQLite menyimpan kerja lokal; MySQL menyimpan master dan data presensi server.
+Validasi dan UX: format NIM, nama sesi, duplikat, koneksi, penolakan NIM, verifikasi, dan konfirmasi hapus ditangani aplikasi.
+Pengujian: lima tes Flutter mencakup format NIM dan respons API berhasil, NIM tak ditemukan, serta koneksi gagal. Flutter analyzer juga telah dijalankan. Tes end-to-end kamera/API/database nyata tetap perlu dilakukan kelompok.
+Dokumentasi: README dan PRD ada di repository; panduan ini menjadi bahan belajar.
+CPL05/CPMK051: rancangan aplikasi mobile terintegrasi kamera, API, dan database.
+CPL08/CPMK082: kebutuhan diimplementasikan dengan validasi, penyimpanan, dan sinkronisasi terstruktur.
+CPMK084: alur membantu dosen mencatat dan memeriksa kehadiran mahasiswa.
+
+RINCIAN 10 KETENTUAN UMUM
+1. Satu aplikasi Android: Flutter dijalankan sebagai aplikasi Android.
+2. Judul berbeda per kelompok: tema project ini adalah presensi kuliah dengan barcode KTM.
+3. Wajib Google ML Kit: mobile_scanner menggunakan pembaca barcode Google ML Kit pada Android.
+4. Wajib REST API: aplikasi memanggil API CodeIgniter untuk validasi NIM, profil, dan sinkronisasi.
+5. Wajib CRUD sesuai kebutuhan: aplikasi dapat membuat/membaca/mengubah/menghapus sesi dan catatan presensi. Master mahasiswa dikelola lewat database, bukan CRUD UI aplikasi.
+6. Menyelesaikan masalah tema: mengurangi pencatatan hadir manual dengan membaca NIM KTM dan mencocokkan data mahasiswa.
+7. Hasil ML harus diolah: hasil barcode dicek format, dicari di tabel mahasiswa, dicek duplikat sesi, lalu baru disimpan sebagai catatan hadir.
+8. Wajib pengujian: tes otomatis yang ada dan uji nyata kamera, API, database, CRUD, verifikasi, serta sinkronisasi harus didokumentasikan.
+9. Validasi, error, UX: format dan keberadaan NIM, sesi aktif, duplikat, koneksi, gagal simpan/sinkron, dan konfirmasi tindakan diberi penanganan.
+10. Dokumentasi dan demo: PRD, README, panduan ini, laporan uji, video demo, dan presentasi melengkapi source code.
+
+ARSITEKTUR MINIMUM DARI PEDOMAN
+Android: UI, kamera, ML Kit, validasi alur, SQLite, dan pemanggilan API.
+Google ML Kit: membaca nilai barcode pada KTM.
+REST API: layanan data mahasiswa dan presensi yang menerima JSON, memakai API key, serta tidak bergantung pada UI Flutter.
+Database: MySQL untuk master mahasiswa dan data server; SQLite untuk data aplikasi lokal dan antrean perubahan.
+Alur khusus project: pengguna -> kamera -> ML Kit -> validasi NIM -> GET mahasiswa/{nim} -> SQLite -> POST sinkronisasi -> MySQL.
+
+CAPAIAN PEMBELAJARAN
+CPL05: memahami konsep informatika untuk merancang aplikasi multi-platform yang relevan; project menerapkan aplikasi Android, backend, ML, dan database.
+CPL08: memilih dan mengimplementasikan metode komputasi sesuai kebutuhan; project menerapkan pembacaan barcode, validasi format, pencocokan data, dan pencegahan duplikat.
+CPMK051: menerapkan konsep teoritis dalam desain aplikasi yang relevan dengan kebutuhan masyarakat/industri, yaitu pencatatan presensi kuliah.
+CPMK082: mengimplementasikan kebutuhan secara sistematis melalui lapisan UI, repository, service API, database lokal/server, dan pengujian.
+CPMK084: memenuhi kebutuhan computing aplikasi, seperti scan KTM, validasi mahasiswa, daftar hadir, verifikasi, CRUD, dan sinkronisasi.
+
+11. LUARAN DAN STATUS
+---------------------
+Source aplikasi Android: ada di mobile_ocr/.
+Source backend REST API: ada di api_ocr_scan_ci4/.
+Struktur database: migrations dan seeder ada; roster kelompok tidak dibagikan melalui Git.
+Dokumentasi endpoint: README utama dan README backend.
+Analisis kebutuhan/desain: prd_scan_ktm.md.
+Laporan pengujian: tes format NIM dan 3 skenario API memakai mock telah lolos; kelompok perlu menguji kamera, koneksi ke database asli, CRUD, dan sinkronisasi di perangkat lalu mencatat hasilnya.
+Video demonstrasi dan presentasi: harus dibuat/dilaksanakan oleh kelompok; bukan source code.
+Repository Git: branch perbaikan-presensi sudah dikirim sebagai pull request; penggabungan dilakukan oleh anggota yang berwenang.
+Sepuluh keluaran pedoman: (1) aplikasi Android, (2) source Android, (3) source backend REST API, (4) database dan struktur, (5) dokumentasi endpoint, (6) analisis kebutuhan/desain, (7) laporan pengujian, (8) video demo, (9) presentasi/demo langsung, (10) repository Git.
+
+12. BATASAN YANG HARUS DIJAWAB JUJUR
+------------------------------------
+- Pengecekan NIM baru sekarang membutuhkan koneksi ke API. Mode pesawat tidak dapat menerima catatan baru karena database tidak bisa diverifikasi.
+- Setelah NIM berhasil diverifikasi dan catatan tersimpan, data lokal tetap ada jika sinkronisasi batch berikutnya tertunda.
+- Detail profil memerlukan server.
+- Belum ada login dosen/role; identitas verifier tidak dicatat.
+- API memakai satu API key pengembangan.
+- Tidak ada tombol sinkronisasi manual. Aplikasi mencoba mengirim perubahan saat beranda dibuka, kembali dari layar scan, atau setelah perubahan sesi; kegagalan membuat antrean tetap tersimpan untuk percobaan berikutnya.
+- Pengujian otomatis untuk format NIM dan service API memakai mock sudah dilakukan; alur gabungan repository-SQLite-API, kamera, database MySQL roster, dan sinkronisasi di perangkat belum diuji penuh.
+- Untuk demo publik perlu HTTPS, autentikasi pengguna, dan pengelolaan secret yang lebih aman.
+
+13. JAWABAN SINGKAT UNTUK PRESENTASI
+------------------------------------
+Mengapa scan sekarang butuh internet?
+    Karena aplikasi harus memastikan NIM terdaftar pada database sebelum menerima presensi. Jika server tidak tersedia, aplikasi menolak membuat catatan baru agar NIM yang tidak dikenal tidak masuk.
+
+Apa yang dilakukan ML Kit?
+    ML Kit membaca nilai barcode dari kamera. Aplikasi lalu memperlakukannya sebagai NIM, bukan sekadar menampilkan teks.
+
+Kenapa ada SQLite dan MySQL?
+    SQLite memberi penyimpanan lokal pada ponsel; MySQL menyimpan data bersama pada server.
+
+Bagaimana mencegah presensi ganda?
+    Aplikasi mengecek pasangan sesi-NIM dan database server memiliki constraint unik pada pasangan itu.
+
+Apa terjadi jika NIM tidak ada?
+    API mengembalikan status tidak ditemukan; aplikasi menampilkan pesan dan tidak membuat baris attendance_records.
+
+Apa yang belum ada?
+    Login/identitas dosen, sinkronisasi latar belakang saat jaringan pulih, dan pengujian integrasi penuh. Sinkronisasi dicoba saat beranda dibuka, kembali dari scan, atau sesudah perubahan sesi.
+
+14. MENJALANKAN PROJECT
+-----------------------
+1. Nyalakan MySQL/MariaDB dan siapkan database db_ktm_scanner.
+2. Dari api_ocr_scan_ci4, jalankan composer install.
+3. Jika belum memiliki .env, salin .env.example menjadi .env. Isi pengaturan database dan API_KEY.
+4. Jalankan php spark migrate. Seeder MahasiswaSeeder hanya dipakai untuk data contoh, bukan roster kelompok yang sudah diimpor.
+5. Jalankan php spark serve --host 0.0.0.0 --port 8080 dan biarkan terminal terbuka.
+6. Dari mobile_ocr jalankan flutter pub get.
+7. Jalankan flutter run dengan API_BASE_URL ke http://10.0.2.2:8080/api untuk emulator; untuk HP fisik ganti dengan IP LAN laptop. API_KEY pada app harus sama dengan backend.
+8. Untuk HP fisik, sambungkan HP dan laptop ke jaringan yang sama dan izinkan koneksi port 8080.
+
+Jika NIM sudah terdaftar, scan/input dapat disimpan. Jika NIM belum terdaftar, tambahkan data melalui database master yang benar, lalu ulangi. Jangan mendorong .env, spreadsheet, dump roster atau screenshot diagnostik ke repository.
