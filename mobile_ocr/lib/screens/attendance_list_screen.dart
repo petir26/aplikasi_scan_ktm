@@ -1,8 +1,6 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
-import '../core/utils/nim_parser.dart';
 import '../models/attendance_record_model.dart';
 import '../models/presensi_session_model.dart';
 import '../repositories/attendance_repository.dart';
@@ -40,7 +38,7 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
   Future<void> _load() async {
     try {
       final records = await _attendance.getRecords(widget.session.localId);
-      final pendingChanges = await _attendance.pendingMutationCount(
+      final pendingChanges = await _attendance.pendingChangeCount(
         sessionId: widget.session.localId,
       );
       if (!mounted) return;
@@ -90,30 +88,6 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
     }
   }
 
-  Future<void> _editRecord(AttendanceRecord record) async {
-    await showDialog<void>(
-      context: context,
-      builder: (_) => _AttendanceEditDialog(
-        record: record,
-        onSave: (nim, scannedAt) async {
-          try {
-            await _attendance.updateAttendanceRecord(
-              localId: record.localId,
-              nim: nim,
-              scannedAt: scannedAt,
-            );
-            await _load();
-            return null;
-          } on DuplicateAttendanceException {
-            return 'NIM sudah tercatat pada sesi ini. Gunakan NIM lain.';
-          } catch (_) {
-            return 'Perubahan tidak dapat disimpan. Coba lagi.';
-          }
-        },
-      ),
-    );
-  }
-
   Future<void> _deleteRecord(AttendanceRecord record) async {
     final confirmed = await showCupertinoDialog<bool>(
       context: context,
@@ -140,20 +114,11 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      final needsServerDelete = await _attendance.deleteAttendanceRecord(
-        record.localId,
-      );
+      await _attendance.deleteAttendanceRecord(record.localId);
       await _load();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            needsServerDelete
-                ? 'Catatan dihapus. Perubahan menunggu sinkronisasi.'
-                : 'Catatan dihapus.',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Catatan dihapus.')));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -171,10 +136,6 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
         title: Text(record.namaLengkap ?? 'NIM ${record.nim}'),
         actions: [
           CupertinoActionSheetAction(
-            onPressed: () => Navigator.pop(sheetContext, _RecordAction.edit),
-            child: const Text('Ubah NIM / Waktu'),
-          ),
-          CupertinoActionSheetAction(
             isDestructiveAction: true,
             onPressed: () => Navigator.pop(sheetContext, _RecordAction.delete),
             child: const Text('Hapus Catatan'),
@@ -189,8 +150,6 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
     );
     if (!mounted || action == null) return;
     switch (action) {
-      case _RecordAction.edit:
-        await _editRecord(record);
       case _RecordAction.delete:
         await _deleteRecord(record);
     }
@@ -276,20 +235,8 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
           border: const Border(
             bottom: BorderSide(color: _iosSeparator, width: 0.5),
           ),
-          trailing: CupertinoButton(
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(32, 32),
-            onPressed: _syncing ? null : _handleSync,
-            child: _syncing
-                ? const CupertinoActivityIndicator(radius: 10)
-                : const Icon(
-                    CupertinoIcons.arrow_2_circlepath,
-                    size: 22,
-                    color: _iosAccent,
-                  ),
-          ),
         ),
-        CupertinoSliverRefreshControl(onRefresh: _load),
+        CupertinoSliverRefreshControl(onRefresh: _handleSync),
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
@@ -566,6 +513,16 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
               ),
               CupertinoButton(
                 padding: const EdgeInsets.all(6),
+                minimumSize: const Size(34, 34),
+                onPressed: () => _openStudentDetail(record.nim),
+                child: const Icon(
+                  CupertinoIcons.person_crop_circle,
+                  size: 21,
+                  color: _iosAccent,
+                ),
+              ),
+              CupertinoButton(
+                padding: const EdgeInsets.all(6),
                 minimumSize: const Size(32, 32),
                 onPressed: () => _showRecordActions(record),
                 child: const Icon(
@@ -605,198 +562,4 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
       '${value.minute.toString().padLeft(2, '0')}';
 }
 
-enum _RecordAction { edit, delete }
-
-class _AttendanceEditDialog extends StatefulWidget {
-  const _AttendanceEditDialog({required this.record, required this.onSave});
-  final AttendanceRecord record;
-  final Future<String?> Function(String nim, DateTime scannedAt) onSave;
-
-  @override
-  State<_AttendanceEditDialog> createState() => _AttendanceEditDialogState();
-}
-
-class _AttendanceEditDialogState extends State<_AttendanceEditDialog> {
-  final _formKey = GlobalKey<FormState>();
-  late final TextEditingController _nimController;
-  late DateTime _scannedAt;
-  bool _saving = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _nimController = TextEditingController(text: widget.record.nim);
-    _scannedAt = DateTime.parse(widget.record.scannedAt).toLocal();
-  }
-
-  @override
-  void dispose() {
-    _nimController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _chooseDateTime() async {
-    final now = DateTime.now();
-    final date = await showDatePicker(
-      context: context,
-      initialDate: _scannedAt,
-      firstDate: DateTime(2000),
-      lastDate: now.isAfter(_scannedAt) ? now : _scannedAt,
-    );
-    if (date == null || !mounted) return;
-    final time = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay.fromDateTime(_scannedAt),
-    );
-    if (time == null || !mounted) return;
-    setState(() {
-      _scannedAt = DateTime(
-        date.year,
-        date.month,
-        date.day,
-        time.hour,
-        time.minute,
-      );
-      _error = null;
-    });
-  }
-
-  Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() {
-      _saving = true;
-      _error = null;
-    });
-    final error = await widget.onSave(_nimController.text, _scannedAt);
-    if (!mounted) return;
-    if (error != null) {
-      setState(() {
-        _error = error;
-        _saving = false;
-      });
-      return;
-    }
-    Navigator.pop(context);
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    backgroundColor: _iosCard,
-    surfaceTintColor: Colors.transparent,
-    elevation: 0,
-    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-    scrollable: true,
-    title: const Text(
-      'Ubah Catatan Hadir',
-      style: TextStyle(
-        fontSize: 17,
-        fontWeight: FontWeight.w600,
-        color: Colors.black,
-      ),
-    ),
-    content: Form(
-      key: _formKey,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          TextFormField(
-            controller: _nimController,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            maxLength: 15,
-            textInputAction: TextInputAction.done,
-            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w400),
-            validator: (value) => NimParser.isValid(value ?? '')
-                ? null
-                : 'NIM harus berupa 8–15 digit angka.',
-            decoration: const InputDecoration(
-              labelText: 'NIM',
-              counterText: '',
-            ),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Waktu scan',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: _iosSecondaryLabel,
-            ),
-          ),
-          const SizedBox(height: 6),
-          CupertinoButton(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            color: _iosBackground,
-            borderRadius: BorderRadius.circular(10),
-            onPressed: _saving ? null : _chooseDateTime,
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(
-                  CupertinoIcons.clock,
-                  size: 17,
-                  color: _iosAccent,
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  _formatTime(_scannedAt),
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w400,
-                    color: _iosAccent,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (_error != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(
-                _error!,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w400,
-                  color: _iosDestructive,
-                ),
-              ),
-            ),
-        ],
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: _saving ? null : () => Navigator.pop(context),
-        child: const Text(
-          'Batal',
-          style: TextStyle(
-            color: _iosAccent,
-            fontSize: 16,
-            fontWeight: FontWeight.w400,
-          ),
-        ),
-      ),
-      TextButton(
-        onPressed: _saving ? null : _submit,
-        child: _saving
-            ? const CupertinoActivityIndicator(radius: 9)
-            : const Text(
-                'Simpan',
-                style: TextStyle(
-                  color: _iosAccent,
-                  fontSize: 16,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-      ),
-    ],
-  );
-
-  String _formatTime(DateTime value) =>
-      '${value.day.toString().padLeft(2, '0')}/'
-      '${value.month.toString().padLeft(2, '0')}/'
-      '${value.year} · ${value.hour.toString().padLeft(2, '0')}:'
-      '${value.minute.toString().padLeft(2, '0')}';
-}
+enum _RecordAction { delete }

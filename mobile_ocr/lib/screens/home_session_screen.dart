@@ -24,24 +24,23 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
   final _attendance = AttendanceRepository();
   final _sync = AttendanceSyncService();
   List<PresensiSession> _sessions = [];
-  bool _loading = true, _syncing = false;
-  int _pendingChanges = 0;
-  String? _message, _loadError;
+  bool _loading = true, _backgroundSyncRunning = false;
+  bool _syncRequestedWhileRunning = false;
+  String? _loadError;
 
   @override
   void initState() {
     super.initState();
     _loadSessions();
+    _syncPendingInBackground();
   }
 
   Future<void> _loadSessions() async {
     try {
       final sessions = await _attendance.getSessions();
-      final pendingChanges = await _attendance.pendingMutationCount();
       if (!mounted) return;
       setState(() {
         _sessions = sessions;
-        _pendingChanges = pendingChanges;
         _loadError = null;
         _loading = false;
       });
@@ -83,6 +82,7 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     try {
       await _attendance.updateSessionName(session.localId, name);
       await _loadSessions();
+      _syncPendingInBackground();
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Nama sesi diperbarui.')));
@@ -123,20 +123,12 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      final needsServerDelete = await _attendance.deleteSession(
-        session.localId,
-      );
+      await _attendance.deleteSession(session.localId);
       await _loadSessions();
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            needsServerDelete
-                ? 'Sesi dihapus. Perubahan menunggu sinkronisasi.'
-                : 'Sesi dihapus.',
-          ),
-        ),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Sesi dihapus.')));
+      _syncPendingInBackground();
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -151,6 +143,12 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
       builder: (sheetContext) => CupertinoActionSheet(
         title: Text(session.namaKelas),
         actions: [
+          if (session.isActive)
+            CupertinoActionSheetAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.pop(sheetContext, _SessionAction.end),
+              child: const Text('Akhiri Presensi'),
+            ),
           CupertinoActionSheetAction(
             onPressed: () => Navigator.pop(sheetContext, _SessionAction.rename),
             child: const Text('Ubah Nama'),
@@ -170,6 +168,8 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     );
     if (!mounted || action == null) return;
     switch (action) {
+      case _SessionAction.end:
+        await _endSession(session);
       case _SessionAction.rename:
         await _renameSession(session);
       case _SessionAction.delete:
@@ -182,41 +182,66 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
       context,
     ).push(CupertinoPageRoute(builder: (_) => ScannerScreen(session: session)));
     await _loadSessions();
+    _syncPendingInBackground();
   }
 
-  Future<void> _syncAll() async {
-    setState(() {
-      _syncing = true;
-      _message = null;
-    });
-    try {
-      await _sync.refreshStudentCache();
-    } catch (_) {
-      // Presensi tetap dapat disinkronkan jika data mahasiswa gagal diperbarui.
+  Future<void> _refreshSessions() => _syncPendingInBackground();
+
+  Future<void> _syncPendingInBackground() async {
+    if (_backgroundSyncRunning) {
+      _syncRequestedWhileRunning = true;
+      return;
     }
+    _backgroundSyncRunning = true;
     try {
-      final syncedItems = await _sync.syncPending();
-      final pendingChanges = await _attendance.pendingMutationCount();
-      if (mounted) {
-        setState(() {
-          _pendingChanges = pendingChanges;
-          _message = pendingChanges > 0
-              ? null
-              : syncedItems > 0
-              ? 'Sinkronisasi selesai.'
-              : 'Tidak ada perubahan untuk disinkronkan.';
-        });
-      }
+      do {
+        _syncRequestedWhileRunning = false;
+        try {
+          await _sync.syncPending();
+        } catch (_) {
+          // Perubahan tetap tersimpan lokal jika server belum dapat dijangkau.
+        }
+      } while (_syncRequestedWhileRunning);
+    } finally {
+      _backgroundSyncRunning = false;
+      if (mounted) await _loadSessions();
+    }
+  }
+
+  Future<void> _endSession(PresensiSession session) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Akhiri presensi?'),
+        content: Text(
+          'Sesi “${session.namaKelas}” akan ditutup. Pemindaian baru tidak dapat ditambahkan setelah ini.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Akhiri presensi'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await _attendance.endSession(session.localId);
       await _loadSessions();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Presensi diakhiri.')));
+      _syncPendingInBackground();
     } catch (_) {
       if (mounted) {
-        setState(() {
-          _message =
-              'Sinkronisasi belum berhasil. Periksa koneksi ke server dan coba lagi.';
-        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Presensi tidak dapat diakhiri. Coba lagi.')),
+        );
       }
-    } finally {
-      if (mounted) setState(() => _syncing = false);
     }
   }
 
@@ -242,20 +267,8 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
             border: const Border(
               bottom: BorderSide(color: _iosSeparator, width: 0.5),
             ),
-            trailing: CupertinoButton(
-              padding: EdgeInsets.zero,
-              minimumSize: const Size(32, 32),
-              onPressed: _syncing ? null : _syncAll,
-              child: _syncing
-                  ? const CupertinoActivityIndicator(radius: 10)
-                  : const Icon(
-                      CupertinoIcons.arrow_2_circlepath,
-                      size: 22,
-                      color: _iosAccent,
-                    ),
-            ),
           ),
-          CupertinoSliverRefreshControl(onRefresh: _loadSessions),
+          CupertinoSliverRefreshControl(onRefresh: _refreshSessions),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -300,17 +313,6 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
                       ),
                     ),
                   ),
-                  if (_message != null)
-                    _InfoBanner(
-                      message: _message!,
-                      warning: _pendingChanges > 0,
-                    ),
-                  if (_pendingChanges > 0)
-                    _InfoBanner(
-                      message:
-                          '$_pendingChanges perubahan menunggu sinkronisasi.',
-                      warning: true,
-                    ),
                 ],
               ),
             ),
@@ -559,13 +561,6 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     );
   }
 
-  String _syncLabel(String status) => switch (status) {
-    'synced' => 'Tersinkron',
-    'pending_update' => 'Perubahan lokal',
-    'rejected' => 'Perlu ditinjau',
-    _ => 'Belum tersinkron',
-  };
-
   String _formatDate(String value) {
     final date = DateTime.parse(value).toLocal();
     const months = [
@@ -585,9 +580,16 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     return '${date.day} ${months[date.month - 1]} ${date.year} · '
         '${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
   }
+
+  String _syncLabel(String status) => switch (status) {
+    'synced' => 'Tersinkron',
+    'rejected' => 'Perlu ditinjau',
+    'pending_update' => 'Perubahan lokal',
+    _ => 'Belum tersinkron',
+  };
 }
 
-enum _SessionAction { rename, delete }
+enum _SessionAction { end, rename, delete }
 
 class _SessionNameDialog extends StatefulWidget {
   const _SessionNameDialog({this.initialName});

@@ -7,6 +7,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../core/utils/nim_parser.dart';
 import '../models/presensi_session_model.dart';
 import '../repositories/attendance_repository.dart';
+import '../services/api_service.dart';
 import 'attendance_list_screen.dart';
 import 'manual_nim_screen.dart';
 
@@ -133,6 +134,13 @@ class _ScannerScreenState extends State<ScannerScreen> {
           ),
         );
       }
+    } on ApiException catch (error) {
+      if (mounted) {
+        setState(() {
+          _message = error.message;
+          _messageColor = Colors.redAccent;
+        });
+      }
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -204,47 +212,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
     );
     if (mounted && widget.session.isActive) await _scanner.start();
     await _loadCount();
-  }
-
-  Future<void> _endSession() async {
-    final confirmed = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (dialogContext) => CupertinoAlertDialog(
-        title: const Text('Akhiri Presensi?'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            'Sesi “${widget.session.namaKelas}” akan ditutup. Pemindaian baru tidak dapat ditambahkan setelah ini.',
-          ),
-        ),
-        actions: [
-          CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Lanjut Scan'),
-          ),
-          CupertinoDialogAction(
-            isDestructiveAction: true,
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Akhiri Sesi'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    try {
-      await _attendance.endSession(widget.session.localId);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Sesi tidak dapat diakhiri. Coba lagi.'),
-          ),
-        );
-      }
-      return;
-    }
-    if (mounted) Navigator.of(context).pop();
   }
 
   @override
@@ -480,31 +447,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
                             ),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 6),
-                      CupertinoButton(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        onPressed: _endSession,
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              CupertinoIcons.stop_circle,
-                              size: 17,
-                              color: _iosDestructive,
-                            ),
-                            SizedBox(width: 6),
-                            Text(
-                              'Akhiri Presensi',
-                              style: TextStyle(
-                                color: _iosDestructive,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
                     ],
                   ),

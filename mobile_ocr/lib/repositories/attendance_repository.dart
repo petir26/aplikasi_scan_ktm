@@ -8,11 +8,14 @@ import '../core/utils/nim_parser.dart';
 import '../models/attendance_record_model.dart';
 import '../models/presensi_session_model.dart';
 import '../models/mahasiswa_model.dart';
+import '../services/api_service.dart';
 
 class AttendanceRepository {
-  AttendanceRepository({LocalDatabase? localDatabase})
-    : _local = localDatabase ?? LocalDatabase.instance;
+  AttendanceRepository({LocalDatabase? localDatabase, ApiService? apiService})
+    : _local = localDatabase ?? LocalDatabase.instance,
+      _api = apiService ?? ApiService();
   final LocalDatabase _local;
+  final ApiService _api;
 
   Future<void> cacheMahasiswa(List<Mahasiswa> students) async {
     final db = await _local.database;
@@ -116,6 +119,24 @@ class AttendanceRepository {
     return rows.map(AttendanceRecord.fromMap).toList();
   }
 
+  Future<int> pendingChangeCount({String? sessionId}) async {
+    final db = await _local.database;
+    final args = sessionId == null ? <Object>[] : <Object>[sessionId];
+    final sessions = Sqflite.firstIntValue(await db.rawQuery(
+      "SELECT COUNT(*) FROM presensi_sessions WHERE sync_status IN ('pending', 'pending_update')${sessionId == null ? '' : ' AND local_id = ?'}",
+      args,
+    )) ?? 0;
+    final records = Sqflite.firstIntValue(await db.rawQuery(
+      "SELECT COUNT(*) FROM attendance_records WHERE sync_status IN ('pending', 'pending_update')${sessionId == null ? '' : ' AND session_local_id = ?'}",
+      args,
+    )) ?? 0;
+    final mutations = Sqflite.firstIntValue(await db.rawQuery(
+      'SELECT COUNT(*) FROM sync_mutations${sessionId == null ? '' : ' WHERE session_local_id = ?'}',
+      args,
+    )) ?? 0;
+    return sessions + records + mutations;
+  }
+
   Future<void> setAttendanceVerified(String localId, bool verified) async {
     final db = await _local.database;
     await db.transaction((txn) async {
@@ -157,7 +178,29 @@ class AttendanceRepository {
     if (!NimParser.isValid(nim)) {
       throw const FormatException('NIM harus berupa 8–15 digit angka.');
     }
+
+    // Pastikan sesi masih terbuka sebelum meminta verifikasi ke server.
     final db = await _local.database;
+    final sessionRows = await db.query(
+      'presensi_sessions',
+      columns: ['waktu_selesai'],
+      where: 'local_id = ?',
+      whereArgs: [sessionId],
+      limit: 1,
+    );
+    if (sessionRows.isEmpty) throw StateError('Sesi presensi tidak ditemukan.');
+    if (sessionRows.first['waktu_selesai'] != null) {
+      throw StateError('Sesi sudah berakhir. Scan baru tidak dapat dicatat.');
+    }
+
+    // Hanya NIM yang benar-benar ditemukan di master server boleh dicatat.
+    // Lookup dilakukan di luar transaksi SQLite agar koneksi jaringan tidak
+    // menahan lock database lokal. Jika API gagal, tidak ada catatan baru.
+    final student = await _api.fetchMahasiswaDetail(nim);
+    if (student.nim != nim || student.nama.trim().isEmpty) {
+      throw const ApiException('Data mahasiswa dari server tidak valid.');
+    }
+
     return db.transaction((txn) async {
       final session = await txn.query(
         'presensi_sessions',
@@ -182,20 +225,13 @@ class AttendanceRepository {
           isDuplicate: true,
         );
       }
-      final student = await txn.query(
-        'mahasiswa_cache',
-        columns: ['nama_lengkap'],
-        where: 'nim = ?',
-        whereArgs: [nim],
-        limit: 1,
-      );
       final id = _uuid();
       final now = DateTime.now().toUtc().toIso8601String();
       await txn.insert('attendance_records', {
         'local_id': id,
         'session_local_id': sessionId,
         'nim': nim,
-        'nama_lengkap': student.isEmpty ? null : student.first['nama_lengkap'],
+        'nama_lengkap': student.nama,
         'scanned_at': now,
         'sync_status': 'pending',
         'source': source,
@@ -320,51 +356,6 @@ class AttendanceRepository {
     });
   }
 
-  Future<void> updateAttendanceRecord({
-    required String localId,
-    required String nim,
-    required DateTime scannedAt,
-  }) async {
-    if (!NimParser.isValid(nim)) {
-      throw const FormatException('NIM harus berupa 8–15 digit angka.');
-    }
-    final db = await _local.database;
-    await db.transaction((txn) async {
-      final rows = await txn.query(
-        'attendance_records',
-        where: 'local_id = ?',
-        whereArgs: [localId],
-        limit: 1,
-      );
-      if (rows.isEmpty) throw StateError('Catatan kehadiran tidak ditemukan.');
-      final record = rows.first;
-      final sessionId = record['session_local_id']! as String;
-      final duplicate = await txn.query(
-        'attendance_records',
-        columns: ['local_id'],
-        where: 'session_local_id = ? AND nim = ? AND local_id != ?',
-        whereArgs: [sessionId, nim, localId],
-        limit: 1,
-      );
-      if (duplicate.isNotEmpty) throw const DuplicateAttendanceException();
-
-      final wasSynced =
-          record['sync_status'] != 'pending' || record['sync_attempted'] == 1;
-      final scannedAtUtc = scannedAt.toUtc().toIso8601String();
-      await txn.update(
-        'attendance_records',
-        {
-          'nim': nim,
-          'scanned_at': scannedAtUtc,
-          'sync_status': wasSynced ? 'pending_update' : 'pending',
-          'error_message': null,
-        },
-        where: 'local_id = ?',
-        whereArgs: [localId],
-      );
-    });
-  }
-
   Future<bool> deleteAttendanceRecord(String localId) async {
     final db = await _local.database;
     return db.transaction((txn) async {
@@ -395,15 +386,6 @@ class AttendanceRepository {
       );
       return needsServerDelete;
     });
-  }
-
-  Future<int> pendingMutationCount({String? sessionId}) async {
-    final db = await _local.database;
-    final rows = await db.rawQuery(
-      sessionId == null ? 'SELECT COUNT(*) AS count FROM sync_mutations' : 'SELECT COUNT(*) AS count FROM sync_mutations WHERE session_local_id = ?',
-      sessionId == null ? null : [sessionId],
-    );
-    return Sqflite.firstIntValue(rows) ?? 0;
   }
 
   Future<void> endSession(String sessionId) async {
@@ -602,10 +584,4 @@ class AttendanceRepository {
         .join();
     return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}';
   }
-}
-
-class DuplicateAttendanceException implements Exception {
-  const DuplicateAttendanceException();
-  @override
-  String toString() => 'NIM sudah tercatat pada sesi ini.';
 }
