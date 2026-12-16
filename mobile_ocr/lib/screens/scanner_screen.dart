@@ -7,7 +7,6 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../core/utils/nim_parser.dart';
 import '../models/presensi_session_model.dart';
 import '../repositories/attendance_repository.dart';
-import '../services/api_service.dart';
 import 'attendance_list_screen.dart';
 import 'manual_nim_screen.dart';
 
@@ -133,13 +132,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
             ],
           ),
         );
-      }
-    } on ApiException catch (error) {
-      if (mounted) {
-        setState(() {
-          _message = error.message;
-          _messageColor = Colors.redAccent;
-        });
       }
     } catch (_) {
       if (mounted) {

@@ -1,6 +1,6 @@
 # Aplikasi Android Presensi KTM
 
-Aplikasi Flutter untuk mencatat kehadiran melalui barcode KTM. Di Android, `mobile_scanner` menggunakan Google ML Kit untuk membaca barcode. Aplikasi memeriksa format NIM dan meminta API memastikan NIM terdaftar di database sebelum menyimpan hasil ke SQLite.
+Aplikasi Flutter untuk mencatat kehadiran melalui barcode KTM. Di Android, `mobile_scanner` menggunakan Google ML Kit untuk membaca barcode. Aplikasi memeriksa format NIM, menyimpan hasil ke SQLite, dan mengirim data ke API saat server tersedia.
 
 ## Menjalankan
 
@@ -18,13 +18,13 @@ Untuk HP fisik, ganti `10.0.2.2` dengan alamat IPv4 komputer pada jaringan yang 
 1. Buat sesi dengan nama mata kuliah atau kelas.
 2. Pindai barcode KTM atau masukkan NIM secara manual.
 3. Buka daftar hadir untuk melihat catatan, membuka profil mahasiswa, atau memverifikasi kehadiran.
-4. Kembali ke beranda untuk memicu pengiriman perubahan yang tertunda saat server tersedia.
+4. Tekan tombol sinkronisasi saat server tersedia.
 
-Sesi dan catatan yang sudah diterima tetap tersimpan di ponsel saat offline. Pencatatan NIM baru membutuhkan koneksi ke API karena NIM harus ditemukan di database lebih dahulu. Jika NIM tidak terdaftar, atau server tidak dapat dihubungi, aplikasi menampilkan alasannya dan tidak membuat catatan kehadiran. Perubahan yang tertunda dikirim otomatis saat beranda dibuka atau saat kembali dari layar scan; jika server belum tersedia, perubahan tetap tersimpan di ponsel untuk dicoba lagi nanti.
+Sesi dan catatan tetap tersimpan di ponsel saat offline. Data yang belum diterima server akan dicoba lagi pada sinkronisasi berikutnya. NIM yang tidak ditemukan di database ditampilkan sebagai ditolak beserta alasan dari server.
 
 ## Perilaku sinkronisasi
 
-Sebelum menyimpan catatan baru, aplikasi memanggil `GET /api/mahasiswa/{nim}`. `POST /api/presensi/sinkronisasi` menerima sesi dan catatan yang sudah lolos pemeriksaan, perubahan data, status verifikasi, serta operasi hapus. Server mengembalikan hasil per catatan dan per perubahan; aplikasi menghapus antrean lokal setelah menerima konfirmasi sukses.
+`POST /api/presensi/sinkronisasi` menerima sesi dan catatan baru, perubahan data, status verifikasi, serta operasi hapus. Server mengembalikan hasil per catatan dan per perubahan; aplikasi menghapus antrean lokal setelah menerima konfirmasi sukses.
 
 Profil pada layar data mahasiswa dimuat dari `GET /api/mahasiswa/{nim}`. Daftar sesi dan catatan utama dibaca dari SQLite supaya tetap tersedia tanpa koneksi.
 
