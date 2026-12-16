@@ -214,47 +214,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
     await _loadCount();
   }
 
-  Future<void> _endSession() async {
-    final confirmed = await showCupertinoDialog<bool>(
-      context: context,
-      builder: (dialogContext) => CupertinoAlertDialog(
-        title: const Text('Akhiri Presensi?'),
-        content: Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Text(
-            'Sesi “${widget.session.namaKelas}” akan ditutup. Pemindaian baru tidak dapat ditambahkan setelah ini.',
-          ),
-        ),
-        actions: [
-          CupertinoDialogAction(
-            isDefaultAction: true,
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('Lanjut Scan'),
-          ),
-          CupertinoDialogAction(
-            isDestructiveAction: true,
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('Akhiri Sesi'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
-    try {
-      await _attendance.endSession(widget.session.localId);
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Sesi tidak dapat diakhiri. Coba lagi.'),
-          ),
-        );
-      }
-      return;
-    }
-    if (mounted) Navigator.of(context).pop();
-  }
-
   @override
   void dispose() {
     _scanner.dispose();
@@ -488,31 +447,6 @@ class _ScannerScreenState extends State<ScannerScreen> {
                             ),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 6),
-                      CupertinoButton(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
-                        onPressed: _endSession,
-                        child: const Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              CupertinoIcons.stop_circle,
-                              size: 17,
-                              color: _iosDestructive,
-                            ),
-                            SizedBox(width: 6),
-                            Text(
-                              'Akhiri Presensi',
-                              style: TextStyle(
-                                color: _iosDestructive,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
                       ),
                     ],
                   ),

@@ -24,10 +24,8 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
   final _attendance = AttendanceRepository();
   final _sync = AttendanceSyncService();
   List<PresensiSession> _sessions = [];
-  bool _loading = true, _backgroundSyncRunning = false, _syncing = false;
+  bool _loading = true, _backgroundSyncRunning = false;
   bool _syncRequestedWhileRunning = false;
-  int _pendingChanges = 0;
-  String? _message;
   String? _loadError;
 
   @override
@@ -40,11 +38,9 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
   Future<void> _loadSessions() async {
     try {
       final sessions = await _attendance.getSessions();
-      final pendingChanges = await _attendance.pendingChangeCount();
       if (!mounted) return;
       setState(() {
         _sessions = sessions;
-        _pendingChanges = pendingChanges;
         _loadError = null;
         _loading = false;
       });
@@ -186,7 +182,10 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
       context,
     ).push(CupertinoPageRoute(builder: (_) => ScannerScreen(session: session)));
     await _loadSessions();
+    _syncPendingInBackground();
   }
+
+  Future<void> _refreshSessions() => _syncPendingInBackground();
 
   Future<void> _syncPendingInBackground() async {
     if (_backgroundSyncRunning) {
@@ -206,41 +205,6 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
     } finally {
       _backgroundSyncRunning = false;
       if (mounted) await _loadSessions();
-    }
-  }
-
-  Future<void> _syncAll() async {
-    setState(() {
-      _syncing = true;
-      _message = null;
-    });
-    try {
-      try {
-        await _sync.refreshStudentCache();
-      } catch (_) {
-        // Kehadiran tetap disinkronkan walau cache mahasiswa gagal diperbarui.
-      }
-      final synced = await _sync.syncPending();
-      await _loadSessions();
-      if (!mounted) return;
-      final pending = await _attendance.pendingChangeCount();
-      if (!mounted) return;
-      setState(() {
-        _pendingChanges = pending;
-        _message = pending > 0
-            ? 'Sebagian perubahan belum tersinkron. Periksa koneksi lalu coba lagi.'
-            : synced > 0
-            ? 'Sinkronisasi selesai.'
-            : 'Tidak ada perubahan untuk disinkronkan.';
-      });
-    } catch (_) {
-      if (mounted) {
-        setState(() {
-          _message = 'Sinkronisasi belum berhasil. Periksa koneksi ke server.';
-        });
-      }
-    } finally {
-      if (mounted) setState(() => _syncing = false);
     }
   }
 
@@ -274,9 +238,9 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
       _syncPendingInBackground();
     } catch (_) {
       if (mounted) {
-        setState(() {
-          _message = 'Presensi tidak dapat diakhiri. Coba lagi.';
-        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Presensi tidak dapat diakhiri. Coba lagi.')),
+        );
       }
     }
   }
@@ -303,20 +267,8 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
             border: const Border(
               bottom: BorderSide(color: _iosSeparator, width: 0.5),
             ),
-            trailing: CupertinoButton(
-              padding: EdgeInsets.zero,
-              minimumSize: const Size(32, 32),
-              onPressed: _syncing ? null : _syncAll,
-              child: _syncing
-                  ? const CupertinoActivityIndicator(radius: 10)
-                  : const Icon(
-                      CupertinoIcons.arrow_2_circlepath,
-                      size: 22,
-                      color: _iosAccent,
-                    ),
-            ),
           ),
-          CupertinoSliverRefreshControl(onRefresh: _loadSessions),
+          CupertinoSliverRefreshControl(onRefresh: _refreshSessions),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -361,17 +313,6 @@ class _HomeSessionScreenState extends State<HomeSessionScreen> {
                       ),
                     ),
                   ),
-                  if (_message != null)
-                    _InfoBanner(
-                      message: _message!,
-                      warning: _pendingChanges > 0,
-                    ),
-                  if (_pendingChanges > 0)
-                    _InfoBanner(
-                      message:
-                          '$_pendingChanges perubahan menunggu sinkronisasi.',
-                      warning: true,
-                    ),
                 ],
               ),
             ),

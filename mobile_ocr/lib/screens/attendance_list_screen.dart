@@ -267,20 +267,8 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
           border: const Border(
             bottom: BorderSide(color: _iosSeparator, width: 0.5),
           ),
-          trailing: CupertinoButton(
-            padding: EdgeInsets.zero,
-            minimumSize: const Size(32, 32),
-            onPressed: _syncing ? null : _handleSync,
-            child: _syncing
-                ? const CupertinoActivityIndicator(radius: 10)
-                : const Icon(
-                    CupertinoIcons.arrow_2_circlepath,
-                    size: 22,
-                    color: _iosAccent,
-                  ),
-          ),
         ),
-        CupertinoSliverRefreshControl(onRefresh: _load),
+        CupertinoSliverRefreshControl(onRefresh: _handleSync),
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
