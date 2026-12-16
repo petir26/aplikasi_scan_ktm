@@ -513,6 +513,16 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
               ),
               CupertinoButton(
                 padding: const EdgeInsets.all(6),
+                minimumSize: const Size(34, 34),
+                onPressed: () => _openStudentDetail(record.nim),
+                child: const Icon(
+                  CupertinoIcons.person_crop_circle,
+                  size: 21,
+                  color: _iosAccent,
+                ),
+              ),
+              CupertinoButton(
+                padding: const EdgeInsets.all(6),
                 minimumSize: const Size(32, 32),
                 onPressed: () => _showRecordActions(record),
                 child: const Icon(
