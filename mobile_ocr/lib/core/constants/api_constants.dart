@@ -3,7 +3,7 @@ class ApiConstants {
   // Update this value when the computer changes Wi-Fi networks.
   static const baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.121.194.26:8080/api',
+    defaultValue: 'http://192.168.1.30:8080/api',
   );
   static const apiKey = String.fromEnvironment(
     'API_KEY',

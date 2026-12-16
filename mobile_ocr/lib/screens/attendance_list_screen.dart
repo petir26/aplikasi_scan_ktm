@@ -72,10 +72,8 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
           : syncedItems > 0
           ? 'Sinkronisasi selesai.'
           : 'Tidak ada perubahan untuk disinkronkan.';
-      if (_pendingChanges == 0) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(message)));
-      }
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     } catch (_) {
       if (mounted) {
         setState(
@@ -267,24 +265,6 @@ class _AttendanceListScreenState extends State<AttendanceListScreen> {
                       color: _iosSecondaryLabel,
                     ),
                   ),
-                  if (_pendingChanges > 0) ...[
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 10),
-                      child: Divider(
-                        height: 0.5,
-                        thickness: 0.5,
-                        color: _iosSeparator,
-                      ),
-                    ),
-                    Text(
-                      '$_pendingChanges perubahan menunggu sinkronisasi.',
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w400,
-                        color: _iosDestructive,
-                      ),
-                    ),
-                  ],
                   if (_error != null) ...[
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 10),
